@@ -1,0 +1,16 @@
+[build]
+builder = "RAILPACK"
+
+[deploy]
+healthcheckPath = "/"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
+
+[environments.production.services.web]
+startCommand = "npm run start"
+buildCommand = "npm run build"
+
+[environments.production.services.worker]
+startCommand = "npm run worker"
+buildCommand = "npm install"

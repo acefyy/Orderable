@@ -1,0 +1,33 @@
+# Dependencies and generated output
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+.turbo/
+.drizzle/
+.vercel/
+next-env.d.ts
+*.tsbuildinfo
+*.log
+.eslintcache
+
+# Environment and private data
+.env*
+!.env.example
+.worker-auth/
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.db
+*.sql.gz
+*.dump
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

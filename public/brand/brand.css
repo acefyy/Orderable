@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light dark;
+  --orderable-blue: #174BEB;
+  --orderable-blue-on-dark: #88A8FF;
+  --orderable-ink: #10121A;
+  --orderable-paper: #FFFFFF;
+  --orderable-night: #0B1020;
+  --brand-accent: var(--orderable-blue);
+  --brand-surface: var(--orderable-paper);
+  --brand-foreground: var(--orderable-ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --brand-accent: var(--orderable-blue-on-dark);
+    --brand-surface: var(--orderable-night);
+    --brand-foreground: var(--orderable-paper);
+  }
+}
+[data-theme="light"] { --brand-accent:#174BEB; --brand-surface:#FFFFFF; --brand-foreground:#10121A; color-scheme:light; }
+[data-theme="dark"] { --brand-accent:#88A8FF; --brand-surface:#0B1020; --brand-foreground:#FFFFFF; color-scheme:dark; }
+.orderable-logo { display:block; width:200px; height:auto; }
