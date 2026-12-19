@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RiSearchLine } from "@remixicon/react";
+import { RiCheckLine, RiCloseLine, RiSearchLine } from "@remixicon/react";
 import {
   flexRender,
   getCoreRowModel,
@@ -14,9 +14,11 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
-import { Chip } from "@/components/base/badges/chip";
+import { Counter } from "@/components/base/badges/counter";
 import { InputBase } from "@/components/base/input/input";
+import { AlertDialog } from "@/components/base/modal/modal";
 import { Pagination } from "@/components/base/pagination/pagination";
+import { Textarea } from "@/components/base/textarea/textarea";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -31,7 +33,8 @@ import {
   TableRow,
 } from "@/components/base/table/table";
 import type { TableSize } from "@/components/base/table/table";
-import type { Order } from "@/lib/types";
+import { OrderStatusChip } from "@/components/orderable/order-status-chip";
+import type { Order, OrderStatus } from "@/lib/types";
 import { cx } from "@/utils/cx";
 
 const statusFilters = [
@@ -42,15 +45,7 @@ const statusFilters = [
   { id: "rejected", label: "Rejected" },
 ] as const;
 
-type StatusFilter = (typeof statusFilters)[number]["id"];
-
-function statusColor(status: Order["status"]): "blue" | "yellow" | "cyan" | "rose" | "neutral" {
-  if (status === "pending") return "blue";
-  if (status === "needs_information") return "yellow";
-  if (status === "confirmed") return "cyan";
-  if (status === "rejected") return "rose";
-  return "neutral";
-}
+export type StatusFilter = (typeof statusFilters)[number]["id"];
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-PK", {
@@ -61,20 +56,53 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
-export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (order: Order) => void }) {
+export function DataTable({
+  orders,
+  statusFilter,
+  onStatusFilterChange,
+  onReview,
+  onBulkUpdate,
+  bulkBusy = false,
+}: {
+  orders: Order[];
+  statusFilter: StatusFilter;
+  onStatusFilterChange: (next: StatusFilter) => void;
+  onReview: (order: Order) => void;
+  onBulkUpdate?: (orderIds: string[], status: OrderStatus, rejectionReason?: string) => Promise<void>;
+  bulkBusy?: boolean;
+}) {
   const [sorting, setSorting] = useState<SortingState>([{ id: "receivedAt", desc: true }]);
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 8 });
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
   const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({});
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
   const [size, setSize] = useState<TableSize>("md");
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      all: orders.length,
+      pending: 0,
+      needs_information: 0,
+      confirmed: 0,
+      rejected: 0,
+    };
+    for (const order of orders) {
+      counts[order.status] += 1;
+    }
+    return counts;
+  }, [orders]);
 
   const filteredOrders = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return orders.filter((order) => {
       const matchesStatus = statusFilter === "all" || order.status === statusFilter;
-      const searchText = `${order.customerName} ${order.customerPhone} ${order.summary}`.toLowerCase();
-      return matchesStatus && searchText.includes(normalizedQuery);
+      if (!matchesStatus) return false;
+      if (!normalizedQuery) return true;
+      const itemsText = order.items.map((item) => `${item.itemName} ${item.variant ?? ""}`).join(" ");
+      const searchText =
+        `${order.customerName} ${order.customerPhone} ${order.deliveryAddress ?? ""} ${order.summary} ${itemsText}`.toLowerCase();
+      return searchText.includes(normalizedQuery);
     });
   }, [orders, query, statusFilter]);
 
@@ -107,9 +135,16 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
         header: "Order summary",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="block max-w-72 truncate text-body-2-regular text-text-secondary">
-            {row.original.summary}
-          </span>
+          <div className="max-w-72">
+            <span className="block truncate text-body-2-regular text-text-primary">
+              {row.original.summary}
+            </span>
+            {row.original.deliveryAddress && (
+              <span className="block truncate text-caption-1-regular text-text-tertiary">
+                {row.original.deliveryAddress}
+              </span>
+            )}
+          </div>
         ),
       },
       {
@@ -118,7 +153,7 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
         enableSorting: false,
         cell: ({ row }) => (
           <span className="text-body-2-regular text-text-secondary">
-            {row.original.paymentMethod ?? " - "}
+            {row.original.paymentMethod ?? "—"}
           </span>
         ),
       },
@@ -126,19 +161,13 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
         accessorKey: "status",
         header: "Status",
         enableSorting: false,
-        cell: ({ row }) => (
-          <Chip variant="caption" color={statusColor(row.original.status)}>
-            {row.original.status === "needs_information"
-              ? "Needs information"
-              : row.original.status[0].toUpperCase() + row.original.status.slice(1)}
-          </Chip>
-        ),
+        cell: ({ row }) => <OrderStatusChip status={row.original.status} />,
       },
       {
         accessorKey: "confidence",
         header: "Confidence",
         cell: ({ row }) => (
-          <span className="text-body-2-medium text-text-primary">
+          <span className="text-body-2-medium tabular-nums text-text-primary">
             {Math.round(row.original.confidence * 100)}%
           </span>
         ),
@@ -185,63 +214,118 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
   const headers = table.getHeaderGroups()[0].headers;
   const rows = table.getRowModel().rows;
   const totalPages = table.getPageCount();
+  const selectedIds = Object.keys(rowSelection).filter((id) => rowSelection[id]);
+
+  const handleBulk = async (status: OrderStatus, reason?: string) => {
+    if (!onBulkUpdate || selectedIds.length === 0) return;
+    await onBulkUpdate(selectedIds, status, reason);
+    setRowSelection({});
+  };
+
+  const confirmBulkReject = async () => {
+    const reason = rejectReason.trim();
+    await handleBulk("rejected", reason || undefined);
+    setRejectReason("");
+  };
 
   return (
     <div className="flex w-full flex-col gap-4">
       <section
         aria-label="Order filters"
-        className="flex w-full flex-col rounded-2xl border border-border-table pt-2"
+        className="flex w-full flex-col rounded-2xl border border-border-table bg-background-primary-default pt-2"
       >
         <div className="flex w-full flex-col items-start gap-3 px-3 py-1 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-body-medium text-text-tertiary">Total results</p>
+            <p className="text-body-2-regular text-text-tertiary">Total results</p>
             <p className="text-body-medium text-text-primary">
-              {filteredOrders.length.toLocaleString()} orders
+              {filteredOrders.length.toLocaleString()} {filteredOrders.length === 1 ? "order" : "orders"}
             </p>
           </div>
-          <InputBase
-            aria-label="Search orders"
-            placeholder="Search"
-            leadingIcon={RiSearchLine}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPagination((current) => ({ ...current, pageIndex: 0 }));
-            }}
-            fieldClassName="min-w-[180px] rounded-full bg-background-secondary-default sm:w-[220px]"
-            className="text-body-medium"
-          />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <InputBase
+              aria-label="Search orders"
+              placeholder="Search customer, phone, item…"
+              leadingIcon={RiSearchLine}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPagination((current) => ({ ...current, pageIndex: 0 }));
+              }}
+              fieldClassName="min-w-[200px] flex-1 rounded-full bg-background-secondary-default sm:w-[260px]"
+              className="text-body-medium"
+            />
+          </div>
         </div>
         <div
-          className="mt-2 flex flex-wrap gap-1 border-t border-separator-border px-3 pt-2"
+          className="mt-2 flex flex-wrap gap-1 border-t border-separator-border px-3 py-2"
           role="tablist"
           aria-label="Filter orders by status"
         >
-          {statusFilters.map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              role="tab"
-              aria-selected={statusFilter === filter.id}
-              onClick={() => {
-                setStatusFilter(filter.id);
-                setPagination((current) => ({ ...current, pageIndex: 0 }));
-              }}
-              className={cx(
-                "rounded-xl px-3 py-2 text-body-2-medium transition-colors",
-                statusFilter === filter.id
-                  ? "bg-accent-50 text-accent-700"
-                  : "text-text-secondary hover:bg-background-secondary-hover",
-              )}
-            >
-              {filter.label}
-            </button>
-          ))}
+          {statusFilters.map((filter) => {
+            const active = statusFilter === filter.id;
+            return (
+              <button
+                key={filter.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  onStatusFilterChange(filter.id);
+                  setPagination((current) => ({ ...current, pageIndex: 0 }));
+                }}
+                className={cx(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-body-2-medium transition-colors",
+                  active
+                    ? "bg-accent-50 text-accent-700"
+                    : "text-text-secondary hover:bg-background-secondary-hover",
+                )}
+              >
+                <span>{filter.label}</span>
+                <Counter color={active ? "primary" : "neutral"}>{statusCounts[filter.id]}</Counter>
+              </button>
+            );
+          })}
         </div>
       </section>
+
+      {selectedIds.length > 0 && onBulkUpdate && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-200 bg-accent-50 px-4 py-2.5">
+          <p className="text-body-2-medium text-accent-800">
+            {selectedIds.length} {selectedIds.length === 1 ? "order" : "orders"} selected
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="small"
+              leadingIcon={RiCheckLine}
+              disabled={bulkBusy}
+              onClick={() => void handleBulk("confirmed")}
+            >
+              Confirm selected
+            </Button>
+            <Button
+              size="small"
+              variant="secondary"
+              leadingIcon={RiCloseLine}
+              disabled={bulkBusy}
+              onClick={() => setRejectDialogOpen(true)}
+            >
+              Reject selected
+            </Button>
+            <Button
+              size="small"
+              variant="ghost"
+              disabled={bulkBusy}
+              onClick={() => setRowSelection({})}
+            >
+              Clear
+            </Button>
+          </div>
+        </div>
+      )}
+
       <section
         aria-label="Orders data table"
-        className="flex w-full flex-col overflow-hidden rounded-2xl border border-border-table"
+        className="flex w-full flex-col overflow-hidden rounded-2xl border border-border-table bg-background-primary-default"
       >
         <Table aria-label="Orders" size={size} className="min-w-[1060px]" containerClassName="w-full">
           <TableHeader>
@@ -271,8 +355,13 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
           </TableHeader>
           <TableBody
             renderEmptyState={() => (
-              <div className="flex h-40 items-center justify-center text-body-medium text-text-tertiary">
-                No orders match your filters.
+              <div className="flex h-40 flex-col items-center justify-center gap-1 text-center">
+                <p className="text-body-medium text-text-secondary">No orders found</p>
+                <p className="text-body-2-regular text-text-tertiary">
+                  {orders.length === 0
+                    ? "Connect WhatsApp or add an order manually to get started."
+                    : "Try adjusting your search query or status filter."}
+                </p>
               </div>
             )}
           >
@@ -292,7 +381,7 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
           </TableBody>
         </Table>
         {totalPages > 1 && (
-          <div className="border-t border-separator-border px-3 pt-3">
+          <div className="border-t border-separator-border px-3 py-3">
             <Pagination
               page={pagination.pageIndex + 1}
               totalPages={totalPages}
@@ -301,17 +390,41 @@ export function DataTable({ orders, onReview }: { orders: Order[]; onReview: (or
           </div>
         )}
       </section>
-      <SegmentedControl
-        aria-label="Table density"
-        selectedKeys={new Set([size])}
-        onSelectionChange={(keys) => {
-          const next = [...keys][0];
-          if (next) setSize(next as TableSize);
+
+      <div className="flex items-center justify-between gap-4">
+        <SegmentedControl
+          aria-label="Table density"
+          selectedKeys={new Set([size])}
+          onSelectionChange={(keys) => {
+            const next = [...keys][0];
+            if (next) setSize(next as TableSize);
+          }}
+        >
+          <SegmentedControlItem id="md">Normal</SegmentedControlItem>
+          <SegmentedControlItem id="sm">Compact</SegmentedControlItem>
+        </SegmentedControl>
+      </div>
+
+      <AlertDialog
+        isOpen={rejectDialogOpen}
+        onOpenChange={(open) => {
+          setRejectDialogOpen(open);
+          if (!open) setRejectReason("");
         }}
+        title={`Reject ${selectedIds.length} ${selectedIds.length === 1 ? "order" : "orders"}?`}
+        description="Rejected orders leave the pending queue. You can add an optional reason for your records."
+        confirmLabel="Reject selected"
+        pendingLabel="Rejecting…"
+        onConfirm={confirmBulkReject}
       >
-        <SegmentedControlItem id="md">Normal</SegmentedControlItem>
-        <SegmentedControlItem id="sm">Compact</SegmentedControlItem>
-      </SegmentedControl>
+        <Textarea
+          label="Rejection reason (optional)"
+          placeholder="e.g. Price inquiry only, out of stock, customer cancelled"
+          value={rejectReason}
+          onChange={setRejectReason}
+          rows={2}
+        />
+      </AlertDialog>
     </div>
   );
 }

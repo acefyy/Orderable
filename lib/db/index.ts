@@ -5,4 +5,3 @@ import * as schema from "@/lib/db/schema";
 const databaseUrl = process.env.DATABASE_URL;
 
 export const db = databaseUrl ? drizzle(neon(databaseUrl), { schema }) : null;
-export const isDatabaseConfigured = Boolean(databaseUrl);

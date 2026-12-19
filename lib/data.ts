@@ -1,74 +1,737 @@
-import { count, sql } from "drizzle-orm";
-import { db, isDatabaseConfigured } from "@/lib/db";
-import { orders } from "@/lib/db/schema";
-import { demoActivities, demoOrders, demoStats } from "@/lib/demo-data";
-import type { Activity, DashboardStats, Order } from "@/lib/types";
+import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
+import { db } from "@/lib/db";
+import {
+  conversations,
+  messages,
+  monitoredChats,
+  orderEvents,
+  orderItems,
+  orders,
+  whatsappSessions,
+} from "@/lib/db/schema";
+import type {
+  Activity,
+  DailyActivityPoint,
+  DashboardPayload,
+  DashboardStats,
+  MonitoredChatInfo,
+  Order,
+  OrderItem,
+  OrderStatus,
+  WhatsAppSessionInfo,
+} from "@/lib/types";
 
-export async function getDashboardData(): Promise<{
-  stats: DashboardStats;
-  orders: Order[];
-  activities: Activity[];
-  demoMode: boolean;
-}> {
-  if (!db || !isDatabaseConfigured) {
-    return { stats: demoStats, orders: demoOrders, activities: demoActivities, demoMode: true };
+function requireDb() {
+  if (!db) {
+    throw new Error("DATABASE_URL is not configured.");
+  }
+  return db;
+}
+
+function formatPaymentLabel(method: string | null): string | null {
+  if (!method) return null;
+  const map: Record<string, string> = {
+    cod: "COD",
+    bank_transfer: "Bank Transfer",
+    easypaisa: "EasyPaisa",
+    jazzcash: "JazzCash",
+    card: "Card",
+    unknown: "Not specified",
+  };
+  return map[method.toLowerCase()] ?? method;
+}
+
+function mapEventTypeToActivity(eventType: string): Activity["type"] {
+  if (eventType === "confirmed") return "confirmed";
+  if (eventType === "rejected") return "rejected";
+  if (eventType === "needs_information" || eventType === "cancellation_requested") return "missing";
+  if (eventType === "detected" || eventType === "created") return "detected";
+  return "updated";
+}
+
+function eventTitle(eventType: string): string {
+  switch (eventType) {
+    case "detected":
+      return "New order detected";
+    case "created":
+      return "Manual order added";
+    case "confirmed":
+      return "Order confirmed";
+    case "rejected":
+      return "Order rejected";
+    case "needs_information":
+      return "Information needed";
+    case "cancellation_requested":
+      return "Cancellation requested";
+    default:
+      return "Order updated";
+  }
+}
+
+async function hydrateOrders(userId: string, rows: (typeof orders.$inferSelect)[]): Promise<Order[]> {
+  if (rows.length === 0) return [];
+  const database = requireDb();
+
+  const orderIds = rows.map((row) => row.id);
+  const conversationIds = Array.from(new Set(rows.map((row) => row.conversationId)));
+
+  const [itemRows, messageRows, eventRows] = await Promise.all([
+    database.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)),
+    database
+      .select()
+      .from(messages)
+      .where(and(eq(messages.userId, userId), inArray(messages.conversationId, conversationIds)))
+      .orderBy(asc(messages.timestamp)),
+    database
+      .select()
+      .from(orderEvents)
+      .where(and(eq(orderEvents.userId, userId), inArray(orderEvents.orderId, orderIds)))
+      .orderBy(desc(orderEvents.createdAt)),
+  ]);
+
+  const itemsByOrder = new Map<string, OrderItem[]>();
+  for (const item of itemRows) {
+    const list = itemsByOrder.get(item.orderId) ?? [];
+    list.push({
+      id: item.id,
+      itemName: item.itemName,
+      quantity: item.quantity,
+      variant: item.variant,
+      notes: item.notes,
+    });
+    itemsByOrder.set(item.orderId, list);
   }
 
-  const [statusCounts, recent] = await Promise.all([
-    db.select({ status: orders.status, total: count() }).from(orders).groupBy(orders.status),
-    db
+  const messagesByConversation = new Map<string, Order["messages"]>();
+  for (const msg of messageRows) {
+    const list = messagesByConversation.get(msg.conversationId) ?? [];
+    list.push({
+      id: msg.id,
+      content: msg.content,
+      timestamp: msg.timestamp.toISOString(),
+      direction: msg.direction,
+      messageType: msg.messageType,
+    });
+    messagesByConversation.set(msg.conversationId, list);
+  }
+
+  const eventsByOrder = new Map<string, Order["events"]>();
+  for (const ev of eventRows) {
+    const list = eventsByOrder.get(ev.orderId) ?? [];
+    list.push({
+      id: ev.id,
+      eventType: ev.eventType,
+      description: ev.description,
+      createdAt: ev.createdAt.toISOString(),
+    });
+    eventsByOrder.set(ev.orderId, list);
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    conversationId: row.conversationId,
+    customerName: row.customerName ?? "Unknown customer",
+    customerPhone: row.customerPhone ?? "Not provided",
+    summary: row.aiSummary,
+    status: row.status,
+    paymentMethod: formatPaymentLabel(row.paymentMethod),
+    confidence: row.confidence,
+    receivedAt: (row.lastMessageAt ?? row.createdAt).toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    confirmedAt: row.confirmedAt?.toISOString() ?? null,
+    rejectedAt: row.rejectedAt?.toISOString() ?? null,
+    rejectionReason: row.rejectionReason ?? null,
+    deliveryAddress: row.deliveryAddress,
+    missingInformation: row.missingInformation ?? [],
+    suggestedReply: row.suggestedReply,
+    items: itemsByOrder.get(row.id) ?? [],
+    messages: messagesByConversation.get(row.conversationId) ?? [],
+    events: eventsByOrder.get(row.id) ?? [],
+  }));
+}
+
+export async function getOrCreateWhatsAppSession(userId: string): Promise<typeof whatsappSessions.$inferSelect> {
+  const database = requireDb();
+  const existing = await database
+    .select()
+    .from(whatsappSessions)
+    .where(eq(whatsappSessions.userId, userId))
+    .limit(1);
+
+  if (existing[0]) return existing[0];
+
+  const inserted = await database
+    .insert(whatsappSessions)
+    .values({
+      userId,
+      connectionStatus: "disconnected",
+      autoMonitorNewChats: true,
+    })
+    .onConflictDoNothing({ target: whatsappSessions.userId })
+    .returning();
+
+  if (inserted[0]) return inserted[0];
+
+  const refetched = await database
+    .select()
+    .from(whatsappSessions)
+    .where(eq(whatsappSessions.userId, userId))
+    .limit(1);
+
+  return refetched[0]!;
+}
+
+export async function getWhatsAppSummary(userId: string): Promise<WhatsAppSessionInfo> {
+  const database = requireDb();
+  const session = await getOrCreateWhatsAppSession(userId);
+  const chatRows = await database
+    .select({ isMonitored: monitoredChats.isMonitored })
+    .from(monitoredChats)
+    .where(and(eq(monitoredChats.userId, userId), eq(monitoredChats.whatsappSessionId, session.id)));
+
+  const totalChatsCount = chatRows.length;
+  const monitoredChatsCount = chatRows.filter((row) => row.isMonitored).length;
+
+  return {
+    id: session.id,
+    connectionStatus: session.connectionStatus,
+    phoneNumber: session.phoneNumber,
+    displayName: session.displayName,
+    qrCode: session.qrCode,
+    pairingCode: session.pairingCode,
+    lastError: session.lastError,
+    autoMonitorNewChats: session.autoMonitorNewChats,
+    lastConnectedAt: session.lastConnectedAt?.toISOString() ?? null,
+    monitoredChatsCount,
+    totalChatsCount,
+  };
+}
+
+export async function getMonitoredChats(userId: string): Promise<MonitoredChatInfo[]> {
+  const database = requireDb();
+  const session = await getOrCreateWhatsAppSession(userId);
+  const rows = await database
+    .select()
+    .from(monitoredChats)
+    .where(and(eq(monitoredChats.userId, userId), eq(monitoredChats.whatsappSessionId, session.id)))
+    .orderBy(desc(monitoredChats.lastMessageAt), desc(monitoredChats.createdAt));
+
+  return rows.map((row) => ({
+    id: row.id,
+    chatId: row.chatId,
+    contactName: row.contactName,
+    phoneNumber: row.phoneNumber,
+    lastMessage: row.lastMessage,
+    lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
+    isMonitored: row.isMonitored,
+  }));
+}
+
+export async function getPendingOrderCount(userId: string): Promise<number> {
+  const database = requireDb();
+  const rows = await database
+    .select({ total: count() })
+    .from(orders)
+    .where(and(eq(orders.userId, userId), inArray(orders.status, ["pending", "needs_information"])));
+  return Number(rows[0]?.total ?? 0);
+}
+
+function buildSevenDayBuckets(orderDates: Date[]): DailyActivityPoint[] {
+  const dayFormatter = new Intl.DateTimeFormat("en-PK", { weekday: "short", timeZone: "Asia/Karachi" });
+  const keyFormatter = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Karachi",
+  });
+
+  const counts = new Map<string, number>();
+  for (const d of orderDates) {
+    const key = keyFormatter.format(d);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  const points: DailyActivityPoint[] = [];
+  const now = new Date();
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const day = new Date(now.getTime() - offset * 86_400_000);
+    const key = keyFormatter.format(day);
+    points.push({
+      date: key,
+      label: dayFormatter.format(day),
+      count: counts.get(key) ?? 0,
+    });
+  }
+  return points;
+}
+
+export async function getDashboardData(userId: string): Promise<DashboardPayload> {
+  const database = requireDb();
+  const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
+
+  const [statusCounts, recentOrderRows, lastWeekOrderDates, recentEventRows, whatsapp] = await Promise.all([
+    database
+      .select({ status: orders.status, total: count() })
+      .from(orders)
+      .where(eq(orders.userId, userId))
+      .groupBy(orders.status),
+    database
       .select()
       .from(orders)
-      .orderBy(sql`${orders.createdAt} desc`)
+      .where(eq(orders.userId, userId))
+      .orderBy(desc(orders.updatedAt), desc(orders.createdAt))
       .limit(8),
+    database
+      .select({ createdAt: orders.createdAt })
+      .from(orders)
+      .where(and(eq(orders.userId, userId), gte(orders.createdAt, sevenDaysAgo))),
+    database
+      .select()
+      .from(orderEvents)
+      .where(eq(orderEvents.userId, userId))
+      .orderBy(desc(orderEvents.createdAt))
+      .limit(10),
+    getWhatsAppSummary(userId),
   ]);
+
   const stats = statusCounts.reduce<DashboardStats>(
-    (result, row) => {
-      result.total += Number(row.total);
-      if (row.status === "pending") result.pending = Number(row.total);
-      if (row.status === "needs_information") result.needsInformation = Number(row.total);
-      if (row.status === "confirmed") result.confirmed = Number(row.total);
-      if (row.status === "rejected") result.rejected = Number(row.total);
-      return result;
+    (acc, row) => {
+      const value = Number(row.total);
+      acc.total += value;
+      if (row.status === "pending") acc.pending = value;
+      if (row.status === "needs_information") acc.needsInformation = value;
+      if (row.status === "confirmed") acc.confirmed = value;
+      if (row.status === "rejected") acc.rejected = value;
+      return acc;
     },
     { total: 0, pending: 0, needsInformation: 0, confirmed: 0, rejected: 0 },
   );
 
+  const hydratedOrders = await hydrateOrders(userId, recentOrderRows);
+
+  const activities: Activity[] = recentEventRows.map((event) => ({
+    id: event.id,
+    orderId: event.orderId,
+    type: mapEventTypeToActivity(event.eventType),
+    title: eventTitle(event.eventType),
+    description: event.description,
+    timestamp: event.createdAt.toISOString(),
+  }));
+
   return {
     stats,
-    orders: recent.map((order) => ({
-      id: order.id,
-      customerName: order.customerName ?? "Unknown customer",
-      customerPhone: order.customerPhone ?? "Not provided",
-      summary: order.aiSummary,
-      status: order.status,
-      paymentMethod: order.paymentMethod,
-      confidence: order.confidence,
-      receivedAt: (order.lastMessageAt ?? order.createdAt).toISOString(),
-      deliveryAddress: order.deliveryAddress,
-      missingInformation: order.missingInformation,
-      suggestedReply: order.suggestedReply,
-      items: [],
-      messages: [],
-    })),
-    activities: [],
-    demoMode: false,
+    dailyActivity: buildSevenDayBuckets(lastWeekOrderDates.map((row) => row.createdAt)),
+    orders: hydratedOrders,
+    activities,
+    whatsapp,
   };
 }
 
-export async function getOrders(): Promise<{ orders: Order[]; demoMode: boolean }> {
-  const data = await getDashboardData();
-  return { orders: data.orders, demoMode: data.demoMode };
+export async function getOrders(
+  userId: string,
+  options: { limit?: number } = {},
+): Promise<Order[]> {
+  const database = requireDb();
+  const limit = Math.max(1, Math.min(options.limit ?? 250, 10_000));
+  const rows = await database
+    .select()
+    .from(orders)
+    .where(eq(orders.userId, userId))
+    .orderBy(desc(orders.lastMessageAt), desc(orders.createdAt))
+    .limit(limit);
+
+  return hydrateOrders(userId, rows);
 }
 
-export async function getOrderById(id: string): Promise<Order | undefined> {
-  const data = await getDashboardData();
-  return data.orders.find((order) => order.id === id);
+export async function getOrderById(userId: string, id: string): Promise<Order | null> {
+  const database = requireDb();
+  const rows = await database
+    .select()
+    .from(orders)
+    .where(and(eq(orders.userId, userId), eq(orders.id, id)))
+    .limit(1);
+
+  if (!rows[0]) return null;
+  const hydrated = await hydrateOrders(userId, rows);
+  return hydrated[0] ?? null;
 }
 
-export async function updateDemoOrder(id: string, changes: Partial<Order>): Promise<Order | undefined> {
-  const order = demoOrders.find((item) => item.id === id);
-  if (!order) return undefined;
-  Object.assign(order, changes);
-  return order;
+export type OrderItemInput = {
+  itemName: string;
+  quantity: number;
+  variant?: string | null;
+  notes?: string | null;
+};
+
+export type CreateManualOrderInput = {
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress?: string | null;
+  paymentMethod?: string | null;
+  summary?: string;
+  status?: OrderStatus;
+  items: OrderItemInput[];
+};
+
+export async function createManualOrder(userId: string, input: CreateManualOrderInput): Promise<Order> {
+  const database = requireDb();
+  const now = new Date();
+  const digits = input.customerPhone.replace(/\D/g, "") || crypto.randomUUID().slice(0, 10);
+  const chatId = `manual:${digits}`;
+
+  const existingConversations = await database
+    .select()
+    .from(conversations)
+    .where(and(eq(conversations.userId, userId), eq(conversations.chatId, chatId)))
+    .limit(1);
+
+  let conversationId = existingConversations[0]?.id;
+  if (!conversationId) {
+    const [createdConv] = await database
+      .insert(conversations)
+      .values({
+        userId,
+        chatId,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        lastMessageAt: now,
+      })
+      .returning();
+    conversationId = createdConv.id;
+  } else {
+    await database
+      .update(conversations)
+      .set({
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        lastMessageAt: now,
+        updatedAt: now,
+      })
+      .where(eq(conversations.id, conversationId));
+  }
+
+  const missingInfo: string[] = [];
+  if (!input.deliveryAddress?.trim()) missingInfo.push("Delivery address");
+
+  const status: OrderStatus =
+    input.status ?? (missingInfo.length > 0 ? "needs_information" : "pending");
+
+  const autoSummary =
+    input.summary?.trim() ||
+    input.items
+      .map((item) => `${item.quantity}x ${item.itemName}${item.variant ? ` (${item.variant})` : ""}`)
+      .join(", ");
+
+  const [createdOrder] = await database
+    .insert(orders)
+    .values({
+      userId,
+      conversationId,
+      status,
+      customerName: input.customerName.trim(),
+      customerPhone: input.customerPhone.trim(),
+      deliveryAddress: input.deliveryAddress?.trim() || null,
+      paymentMethod: input.paymentMethod?.trim() || null,
+      confidence: 1,
+      aiSummary: autoSummary || "Manual order entry",
+      missingInformation: missingInfo,
+      suggestedReply:
+        missingInfo.length > 0
+          ? "Please share your complete delivery address so we can process your order."
+          : null,
+      lastMessageAt: now,
+      confirmedAt: status === "confirmed" ? now : null,
+      rejectedAt: status === "rejected" ? now : null,
+    })
+    .returning();
+
+  if (input.items.length > 0) {
+    await database.insert(orderItems).values(
+      input.items.map((item) => ({
+        orderId: createdOrder.id,
+        itemName: item.itemName.trim(),
+        quantity: Math.max(1, Math.round(item.quantity)),
+        variant: item.variant?.trim() || null,
+        notes: item.notes?.trim() || null,
+      })),
+    );
+  }
+
+  await database.insert(orderEvents).values({
+    userId,
+    orderId: createdOrder.id,
+    eventType: "created",
+    newValue: { status, itemCount: input.items.length },
+    description: `${input.customerName.trim()} · ${autoSummary}`,
+  });
+
+  const hydrated = await getOrderById(userId, createdOrder.id);
+  return hydrated!;
+}
+
+export type UpdateOrderInput = {
+  status?: OrderStatus;
+  customerName?: string;
+  customerPhone?: string;
+  deliveryAddress?: string | null;
+  paymentMethod?: string | null;
+  summary?: string;
+  rejectionReason?: string | null;
+  missingInformation?: string[];
+  items?: OrderItemInput[];
+};
+
+export async function updateOrder(
+  userId: string,
+  orderId: string,
+  input: UpdateOrderInput,
+): Promise<Order | null> {
+  const database = requireDb();
+  const existing = await getOrderById(userId, orderId);
+  if (!existing) return null;
+
+  const now = new Date();
+  const nextStatus = input.status ?? existing.status;
+  const nextAddress =
+    input.deliveryAddress !== undefined ? input.deliveryAddress?.trim() || null : existing.deliveryAddress;
+
+  let nextMissing = input.missingInformation ?? existing.missingInformation;
+  if (input.missingInformation === undefined && nextAddress) {
+    nextMissing = nextMissing.filter((item) => !item.toLowerCase().includes("address"));
+  }
+  if (nextStatus === "confirmed") {
+    nextMissing = [];
+  }
+
+  const updateValues: Partial<typeof orders.$inferInsert> = {
+    updatedAt: now,
+    status: nextStatus,
+    missingInformation: nextMissing,
+  };
+
+  if (input.customerName !== undefined) updateValues.customerName = input.customerName.trim();
+  if (input.customerPhone !== undefined) updateValues.customerPhone = input.customerPhone.trim();
+  if (input.deliveryAddress !== undefined) updateValues.deliveryAddress = nextAddress;
+  if (input.paymentMethod !== undefined) updateValues.paymentMethod = input.paymentMethod?.trim() || null;
+  if (input.summary !== undefined) updateValues.aiSummary = input.summary.trim();
+  if (input.rejectionReason !== undefined) {
+    updateValues.rejectionReason = input.rejectionReason?.trim() || null;
+  }
+
+  if (nextStatus === "confirmed" && existing.status !== "confirmed") {
+    updateValues.confirmedAt = now;
+    updateValues.rejectedAt = null;
+    updateValues.rejectionReason = null;
+  } else if (nextStatus === "rejected" && existing.status !== "rejected") {
+    updateValues.rejectedAt = now;
+    updateValues.confirmedAt = null;
+  } else if (nextStatus === "pending" || nextStatus === "needs_information") {
+    if (existing.status === "confirmed") updateValues.confirmedAt = null;
+    if (existing.status === "rejected") {
+      updateValues.rejectedAt = null;
+      updateValues.rejectionReason = null;
+    }
+  }
+
+  await database
+    .update(orders)
+    .set(updateValues)
+    .where(and(eq(orders.userId, userId), eq(orders.id, orderId)));
+
+  if (input.items !== undefined) {
+    await database.delete(orderItems).where(eq(orderItems.orderId, orderId));
+    if (input.items.length > 0) {
+      await database.insert(orderItems).values(
+        input.items.map((item) => ({
+          orderId,
+          itemName: item.itemName.trim(),
+          quantity: Math.max(1, Math.round(item.quantity)),
+          variant: item.variant?.trim() || null,
+          notes: item.notes?.trim() || null,
+        })),
+      );
+    }
+  }
+
+  const eventType =
+    nextStatus !== existing.status
+      ? nextStatus === "confirmed"
+        ? "confirmed"
+        : nextStatus === "rejected"
+          ? "rejected"
+          : nextStatus === "needs_information"
+            ? "needs_information"
+            : "updated"
+      : "updated";
+
+  const customerLabel = input.customerName?.trim() || existing.customerName;
+  const description =
+    eventType === "confirmed"
+      ? `${customerLabel} · order confirmed`
+      : eventType === "rejected"
+        ? `${customerLabel}${input.rejectionReason?.trim() ? ` · ${input.rejectionReason.trim()}` : " · order rejected"}`
+        : eventType === "needs_information"
+          ? `${customerLabel} · marked needs information`
+          : `${customerLabel} · order details updated`;
+
+  await database.insert(orderEvents).values({
+    userId,
+    orderId,
+    eventType,
+    previousValue: { status: existing.status, deliveryAddress: existing.deliveryAddress },
+    newValue: { status: nextStatus, deliveryAddress: nextAddress },
+    description,
+  });
+
+  return getOrderById(userId, orderId);
+}
+
+export async function bulkUpdateOrders(
+  userId: string,
+  orderIds: string[],
+  status: OrderStatus,
+  rejectionReason?: string,
+): Promise<number> {
+  if (orderIds.length === 0) return 0;
+  const database = requireDb();
+
+  const matching = await database
+    .select({ id: orders.id, customerName: orders.customerName, status: orders.status })
+    .from(orders)
+    .where(and(eq(orders.userId, userId), inArray(orders.id, orderIds)));
+
+  if (matching.length === 0) return 0;
+
+  const now = new Date();
+  const validIds = matching.map((row) => row.id);
+
+  await database
+    .update(orders)
+    .set({
+      status,
+      updatedAt: now,
+      confirmedAt: status === "confirmed" ? now : null,
+      rejectedAt: status === "rejected" ? now : null,
+      rejectionReason: status === "rejected" ? rejectionReason?.trim() || null : null,
+      ...(status === "confirmed" ? { missingInformation: [] } : {}),
+    })
+    .where(and(eq(orders.userId, userId), inArray(orders.id, validIds)));
+
+  await database.insert(orderEvents).values(
+    matching.map((row) => ({
+      userId,
+      orderId: row.id,
+      eventType: status === "confirmed" ? "confirmed" : status === "rejected" ? "rejected" : "updated",
+      previousValue: { status: row.status },
+      newValue: { status },
+      description: `${row.customerName ?? "Customer"} · bulk ${status.replace("_", " ")}`,
+    })),
+  );
+
+  return validIds.length;
+}
+
+export async function deleteOrder(userId: string, orderId: string): Promise<boolean> {
+  const database = requireDb();
+  const deleted = await database
+    .delete(orders)
+    .where(and(eq(orders.userId, userId), eq(orders.id, orderId)))
+    .returning({ id: orders.id });
+  return deleted.length > 0;
+}
+
+export async function updateWhatsAppSettings(
+  userId: string,
+  settings: { autoMonitorNewChats: boolean },
+): Promise<WhatsAppSessionInfo> {
+  const database = requireDb();
+  const session = await getOrCreateWhatsAppSession(userId);
+  await database
+    .update(whatsappSessions)
+    .set({
+      autoMonitorNewChats: settings.autoMonitorNewChats,
+      updatedAt: new Date(),
+    })
+    .where(eq(whatsappSessions.id, session.id));
+
+  return getWhatsAppSummary(userId);
+}
+
+export async function toggleMonitoredChat(
+  userId: string,
+  monitoredChatId: string,
+  isMonitored: boolean,
+): Promise<MonitoredChatInfo | null> {
+  const database = requireDb();
+  const updated = await database
+    .update(monitoredChats)
+    .set({ isMonitored, updatedAt: new Date() })
+    .where(and(eq(monitoredChats.userId, userId), eq(monitoredChats.id, monitoredChatId)))
+    .returning();
+
+  const row = updated[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    chatId: row.chatId,
+    contactName: row.contactName,
+    phoneNumber: row.phoneNumber,
+    lastMessage: row.lastMessage,
+    lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
+    isMonitored: row.isMonitored,
+  };
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const text = value == null ? "" : String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function ordersToCsv(orderList: Order[]): string {
+  const headers = [
+    "Order ID",
+    "Status",
+    "Customer Name",
+    "Customer Phone",
+    "Items",
+    "Delivery Address",
+    "Payment Method",
+    "Summary",
+    "Missing Info",
+    "Confidence %",
+    "Received At",
+    "Confirmed At",
+  ];
+
+  const rows = orderList.map((order) => {
+    const itemsText = order.items
+      .map(
+        (item) =>
+          `${item.quantity}x ${item.itemName}${item.variant ? ` (${item.variant})` : ""}${item.notes ? ` - ${item.notes}` : ""}`,
+      )
+      .join("; ");
+
+    return [
+      order.id,
+      order.status,
+      order.customerName,
+      order.customerPhone,
+      itemsText,
+      order.deliveryAddress ?? "",
+      order.paymentMethod ?? "",
+      order.summary,
+      order.missingInformation.join("; "),
+      Math.round(order.confidence * 100),
+      order.receivedAt,
+      order.confirmedAt ?? "",
+    ]
+      .map(escapeCsvCell)
+      .join(",");
+  });
+
+  return [headers.join(","), ...rows].join("\r\n");
 }

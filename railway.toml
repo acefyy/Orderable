@@ -1,16 +1,11 @@
 [build]
 builder = "RAILPACK"
+buildCommand = "npm run build"
 
 [deploy]
-healthcheckPath = "/"
+preDeployCommand = ["npm run db:migrate"]
+startCommand = "npm run start"
+healthcheckPath = "/api/health"
 healthcheckTimeout = 120
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 3
-
-[environments.production.services.web]
-startCommand = "npm run start"
-buildCommand = "npm run build"
-
-[environments.production.services.worker]
-startCommand = "npm run worker"
-buildCommand = "npm install"

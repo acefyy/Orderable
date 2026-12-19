@@ -109,8 +109,12 @@ export const whatsappSessions = pgTable(
       .unique()
       .references(() => user.id, { onDelete: "cascade" }),
     phoneNumber: text("phone_number"),
-    encryptedCredentials: text("encrypted_credentials"),
+    displayName: text("display_name"),
     connectionStatus: connectionStatusEnum("connection_status").notNull().default("disconnected"),
+    qrCode: text("qr_code"),
+    pairingCode: text("pairing_code"),
+    lastError: text("last_error"),
+    autoMonitorNewChats: boolean("auto_monitor_new_chats").notNull().default(true),
     lastConnectedAt: timestamp("last_connected_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -133,8 +137,9 @@ export const monitoredChats = pgTable(
     contactName: text("contact_name"),
     phoneNumber: text("phone_number"),
     lastMessage: text("last_message"),
-    isMonitored: boolean("is_monitored").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+    isMonitored: boolean("is_monitored").notNull().default(true),
+    ...timestamps,
   },
   (table) => [
     uniqueIndex("monitored_chats_user_session_chat_idx").on(

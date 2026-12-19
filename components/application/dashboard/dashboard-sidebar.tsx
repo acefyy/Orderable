@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { RiSettings4Line, RiSideBarFill } from "@remixicon/react";
+import { RiLogoutBoxRLine, RiSettings4Line, RiSideBarFill } from "@remixicon/react";
 import { SettingsAppearance } from "@/components/application/settings/settings-appearance";
+import { ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
+import type { SellerUser } from "@/lib/types";
 import { cx } from "@/utils/cx";
 
 type IconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -79,11 +81,29 @@ function NavItem({
 interface DashboardSidebarProps {
   items: DashboardNavItem[];
   selected: string;
+  user?: SellerUser | null;
+  onSignOut?: () => void;
+  signingOut?: boolean;
   className?: string;
   onNavigate?: () => void;
 }
 
-export function DashboardSidebar({ items, selected, className, onNavigate }: DashboardSidebarProps) {
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "O";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function DashboardSidebar({
+  items,
+  selected,
+  user,
+  onSignOut,
+  signingOut = false,
+  className,
+  onNavigate,
+}: DashboardSidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -166,20 +186,63 @@ export function DashboardSidebar({ items, selected, className, onNavigate }: Das
         </nav>
         <ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" />
       </div>
-      {showSettings && (
-        <Button
-          variant="ghost"
-          leadingIcon={RiSettings4Line}
-          aria-label="Settings"
-          iconOnly={collapsed}
-          className="justify-start"
-          onClick={() => setSettingsOpen(true)}
-        >
-          {!collapsed && "Settings"}
-        </Button>
-      )}
+
+      <div className="flex flex-col gap-1 border-t border-separator-border pt-3">
+        <ThemeToggle collapsed={collapsed} />
+        {showSettings && (
+          <button
+            type="button"
+            aria-label="Settings"
+            title={collapsed ? "Settings" : undefined}
+            onClick={() => setSettingsOpen(true)}
+            className={cx(
+              "flex cursor-pointer items-center gap-2 rounded-2lg p-2 text-body-medium text-text-secondary transition-colors duration-150",
+              "hover:bg-background-secondary-hover hover:text-text-primary",
+              "outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+              collapsed && "justify-center",
+            )}
+          >
+            <RiSettings4Line className="size-5 shrink-0 text-foreground-icon-secondary" aria-hidden />
+            {!collapsed && <span>Appearance</span>}
+          </button>
+        )}
+
+        {user && (
+          <div
+            className={cx(
+              "mt-1 flex items-center justify-between gap-2 rounded-2lg border border-border-button-default bg-background-primary-default p-2",
+              collapsed && "flex-col border-0 bg-transparent p-0",
+            )}
+          >
+            {!collapsed && (
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-50 text-caption-1-semibold text-accent-700">
+                  {getInitials(user.name)}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-body-2-medium text-text-primary">{user.name}</p>
+                  <p className="truncate text-caption-2-regular text-text-tertiary">{user.email}</p>
+                </div>
+              </div>
+            )}
+            {onSignOut && (
+              <Button
+                variant="ghost"
+                size="small"
+                iconOnly
+                leadingIcon={RiLogoutBoxRLine}
+                aria-label="Sign out"
+                title="Sign out"
+                disabled={signingOut}
+                onClick={onSignOut}
+              />
+            )}
+          </div>
+        )}
+      </div>
+
       <Modal size="lg" isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
-        <ModalHeader title="Appearance" />
+        <ModalHeader title="Appearance" description="Choose light or dark mode and your accent color." />
         <ModalBody>
           <SettingsAppearance />
         </ModalBody>
