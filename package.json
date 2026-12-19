@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
+    "@internationalized/date": "^3.12.1",
     "@neondatabase/serverless": "^1.2.2",
     "@remixicon/react": "^4.9.0",
     "@tailwindcss/postcss": "^4.3.5",

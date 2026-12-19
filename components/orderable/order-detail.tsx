@@ -16,6 +16,8 @@ import {
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { AlertDialog } from "@/components/base/modal/modal";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { toast } from "@/components/base/toast/toast";
 import { DrawerBody, DrawerFooter, DrawerHeader } from "@/components/base/drawer/drawer";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
 import type { Order, OrderStatus } from "@/lib/types";
@@ -27,7 +29,7 @@ const PAYMENT_OPTIONS = [
   { value: "JazzCash", label: "JazzCash" },
   { value: "Bank Transfer", label: "Bank Transfer" },
   { value: "Card", label: "Card" },
-  { value: "", label: "Not specified" },
+  { value: "none", label: "Not specified" },
 ] as const;
 
 type EditableItem = {
@@ -150,15 +152,16 @@ export function OrderDetail({
         })),
       );
       setRejecting(false);
-      setFeedback(
+      const message =
         nextStatus === "confirmed"
           ? "Order confirmed and saved."
           : nextStatus === "rejected"
             ? "Order marked as rejected."
             : nextStatus === "needs_information"
               ? "Order marked as needing information."
-              : "Order changes saved.",
-      );
+              : "Order changes saved.";
+      setFeedback(message);
+      toast.success(message);
       window.setTimeout(() => setFeedback(null), 2500);
     } catch {
       setError("Network error while saving order changes.");
@@ -205,6 +208,7 @@ export function OrderDetail({
     if (!order.suggestedReply) return;
     await navigator.clipboard.writeText(order.suggestedReply);
     setCopied(true);
+    toast.success("Suggested reply copied");
     window.setTimeout(() => setCopied(false), 1800);
   };
 
@@ -355,30 +359,19 @@ export function OrderDetail({
                 </Button>
               </div>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-body-medium text-text-primary">Payment method</span>
-              <div className="flex flex-wrap gap-1.5">
-                {PAYMENT_OPTIONS.map((option) => {
-                  const selected = paymentMethod === option.value;
-                  return (
-                    <button
-                      key={option.label}
-                      type="button"
-                      onClick={() => setPaymentMethod(option.value)}
-                      className={cx(
-                        "cursor-pointer rounded-lg border px-2.5 py-1.5 text-caption-1-semibold transition-colors",
-                        "outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                        selected
-                          ? "border-accent-500 bg-accent-50 text-accent-700"
-                          : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <Select
+              label="Payment method"
+              selectedKey={paymentMethod || "none"}
+              onSelectionChange={(key) => setPaymentMethod(key === "none" ? "" : String(key))}
+              className="w-full"
+              triggerClassName="w-full justify-between"
+            >
+              {PAYMENT_OPTIONS.map((option) => (
+                <SelectItem key={option.value} id={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </Select>
           </section>
 
           <section className="flex flex-col gap-3">

@@ -30,7 +30,8 @@ export function AppShell({
   if (
     pathname.startsWith("/sign-in") ||
     pathname.startsWith("/sign-up") ||
-    pathname.startsWith("/setup")
+    pathname.startsWith("/setup") ||
+    (!user && pathname === "/")
   ) {
     return <>{children}</>;
   }

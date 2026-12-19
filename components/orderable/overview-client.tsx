@@ -12,6 +12,7 @@ import {
 } from "@remixicon/react";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Drawer } from "@/components/base/drawer/drawer";
+import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
 import { OrderDetail } from "@/components/orderable/order-detail";
 import { OrderStatusChip, WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
 import type { Activity, DashboardPayload, Order } from "@/lib/types";
@@ -30,50 +31,6 @@ function getGreeting(firstName: string): string {
   const hour = new Date().getHours();
   const salutation = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   return `${salutation}, ${firstName}`;
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-  tone = "neutral",
-}: {
-  label: string;
-  value: number;
-  hint: string;
-  tone?: "neutral" | "accent" | "success" | "warning";
-}) {
-  return (
-    <div className="rounded-3xl border border-border-button-default bg-background-primary-default p-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-body-medium text-text-secondary">{label}</p>
-        <span
-          className={cx(
-            "grid size-9 place-items-center rounded-2lg",
-            tone === "accent"
-              ? "bg-accent-50 text-accent-600"
-              : tone === "success"
-                ? "bg-state-success-base text-state-success-text"
-                : tone === "warning"
-                  ? "bg-status-yellow-background text-status-yellow-text"
-                  : "bg-background-secondary-default text-foreground-icon-secondary",
-          )}
-        >
-          {tone === "success" ? (
-            <RiCheckLine className="size-5" aria-hidden />
-          ) : tone === "accent" ? (
-            <RiPulseLine className="size-5" aria-hidden />
-          ) : tone === "warning" ? (
-            <RiErrorWarningLine className="size-5" aria-hidden />
-          ) : (
-            <RiInboxArchiveLine className="size-5" aria-hidden />
-          )}
-        </span>
-      </div>
-      <p className="mt-4 text-title-1-medium tabular-nums text-text-primary">{value}</p>
-      <p className="mt-1 text-body-2-regular text-text-tertiary">{hint}</p>
-    </div>
-  );
 }
 
 function ActivityIcon({ type }: { type: Activity["type"] }) {
@@ -147,14 +104,52 @@ export function OverviewClient({
 
   const wa = data.whatsapp;
 
+  const kpiStats: Stat[] = [
+    {
+      icon: RiInboxArchiveLine,
+      label: "Total orders",
+      value: String(data.stats.total),
+      delta: `${wa.monitoredChatsCount} chats`,
+      deltaColor: "neutral",
+      tone: "blue",
+      caption: "Across monitored chats",
+    },
+    {
+      icon: RiPulseLine,
+      label: "Pending review",
+      value: String(data.stats.pending),
+      delta: data.stats.pending > 0 ? "Needs review" : "All caught up",
+      deltaColor: data.stats.pending > 0 ? "lime" : "neutral",
+      tone: "purple",
+      caption: "Ready for your decision",
+    },
+    {
+      icon: RiErrorWarningLine,
+      label: "Needs info",
+      value: String(data.stats.needsInformation),
+      delta: data.stats.needsInformation > 0 ? "Follow up" : "Complete",
+      deltaColor: data.stats.needsInformation > 0 ? "rose" : "lime",
+      tone: "orange",
+      caption: "Missing delivery or item details",
+    },
+    {
+      icon: RiCheckLine,
+      label: "Confirmed",
+      value: String(data.stats.confirmed),
+      delta: "Approved",
+      deltaColor: "lime",
+      tone: "emerald",
+      caption: "Confirmed by you",
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-6 pb-8">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-caption-1-semibold uppercase tracking-wide text-accent-600">Order inbox</p>
-          <h1 className="mt-2 text-title-1-medium text-text-primary">{getGreeting(firstName)}</h1>
+          <h1 className="text-title-1-medium text-text-primary">{getGreeting(firstName)}</h1>
           <p className="mt-1 max-w-xl text-body-regular text-text-secondary">
-            Your WhatsApp orders, organized automatically and ready for your review.
+            Your WhatsApp orders, organized automatically and ready for review.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -172,27 +167,7 @@ export function OverviewClient({
         </div>
       </header>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Order summary">
-        <StatCard label="Total detected orders" value={data.stats.total} hint="Across your monitored chats" />
-        <StatCard
-          label="Pending review"
-          value={data.stats.pending}
-          hint="Ready for your decision"
-          tone="accent"
-        />
-        <StatCard
-          label="Needs information"
-          value={data.stats.needsInformation}
-          hint="Missing delivery or item details"
-          tone="warning"
-        />
-        <StatCard
-          label="Confirmed orders"
-          value={data.stats.confirmed}
-          hint="Approved by you"
-          tone="success"
-        />
-      </section>
+      <StatCards variant="footer" stats={kpiStats} />
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.55fr)]">
         <div className="rounded-3xl border border-border-button-default bg-background-primary-default p-5">

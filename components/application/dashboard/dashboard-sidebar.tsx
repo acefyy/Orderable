@@ -3,11 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { RiLogoutBoxRLine, RiSettings4Line, RiSideBarFill } from "@remixicon/react";
-import { SettingsAppearance } from "@/components/application/settings/settings-appearance";
-import { ThemeToggle } from "@/components/application/theme/theme-toggle";
+import { SettingsModal } from "@/components/application/settings/settings-modal";
 import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
-import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import type { SellerUser } from "@/lib/types";
@@ -188,7 +186,6 @@ export function DashboardSidebar({
       </div>
 
       <div className="flex flex-col gap-1 border-t border-separator-border pt-3">
-        <ThemeToggle collapsed={collapsed} />
         {showSettings && (
           <button
             type="button"
@@ -203,7 +200,7 @@ export function DashboardSidebar({
             )}
           >
             <RiSettings4Line className="size-5 shrink-0 text-foreground-icon-secondary" aria-hidden />
-            {!collapsed && <span>Appearance</span>}
+            {!collapsed && <span>Settings</span>}
           </button>
         )}
 
@@ -241,12 +238,7 @@ export function DashboardSidebar({
         )}
       </div>
 
-      <Modal size="lg" isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
-        <ModalHeader title="Appearance" description="Choose light or dark mode and your accent color." />
-        <ModalBody>
-          <SettingsAppearance />
-        </ModalBody>
-      </Modal>
+      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

@@ -11,20 +11,23 @@ import {
   RiLinkUnlinkM,
   RiQrCodeLine,
   RiRefreshLine,
-  RiSearchLine,
   RiShieldCheckLine,
   RiSmartphoneLine,
   RiSparklingLine,
   RiWhatsappLine,
 } from "@remixicon/react";
+import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
-import { Input, InputBase } from "@/components/base/input/input";
+import { Input } from "@/components/base/input/input";
 import { AlertDialog } from "@/components/base/modal/modal";
+import { SearchField } from "@/components/base/search-field/search-field";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@/components/base/segmented-control/segmented-control";
 import { Switch } from "@/components/base/switch/switch";
+import { SwitchCard } from "@/components/base/switch/switch-card";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
 import type { AiExtraction } from "@/lib/ai/schema";
@@ -300,12 +303,9 @@ export function WhatsappClient({
     <div className="flex flex-col gap-6 pb-8">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-caption-1-semibold uppercase tracking-wide text-accent-600">
-            Live connection & AI extraction
-          </p>
-          <h1 className="mt-2 text-title-1-medium text-text-primary">WhatsApp</h1>
+          <h1 className="text-title-1-medium text-text-primary">WhatsApp</h1>
           <p className="mt-1 max-w-2xl text-body-regular text-text-secondary">
-            Link your business WhatsApp account, control which 1-to-1 chats are monitored, and test live Groq AI extraction.
+            Link your business WhatsApp, manage monitored chats, and test AI extraction.
           </p>
         </div>
         <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => void pollStatus()}>
@@ -333,10 +333,21 @@ export function WhatsappClient({
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-        {/* Left column: Connection + Monitored chats */}
-        <div className="flex flex-col gap-6">
-          <section className="flex flex-col gap-5 rounded-3xl border border-border-button-default bg-background-primary-default p-5">
+      <Tabs defaultSelectedKey="connection">
+        <TabList aria-label="WhatsApp sections">
+          <Tab id="connection" icon={RiWhatsappLine}>
+            Connection
+          </Tab>
+          <Tab id="chats" icon={RiChat3Line} count={session.monitoredChatsCount}>
+            Monitored chats
+          </Tab>
+          <Tab id="tester" icon={RiSparklingLine}>
+            AI tester
+          </Tab>
+        </TabList>
+
+        <TabPanel id="connection" className="pt-4">
+          <section className="flex max-w-2xl flex-col gap-5 rounded-3xl border border-border-button-default bg-background-primary-default p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3.5">
                 <span className="grid size-11 shrink-0 place-items-center rounded-2lg bg-accent-50 text-accent-600">
@@ -517,9 +528,11 @@ export function WhatsappClient({
               </p>
             )}
           </section>
+        </TabPanel>
 
+        <TabPanel id="chats" className="pt-4">
           {/* Monitored chats management */}
-          <section className="flex flex-col gap-4 rounded-3xl border border-border-button-default bg-background-primary-default p-5">
+          <section className="flex max-w-3xl flex-col gap-4 rounded-3xl border border-border-button-default bg-background-primary-default p-5">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-title-2-medium text-text-primary">Monitored 1-to-1 chats</h2>
@@ -529,29 +542,21 @@ export function WhatsappClient({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-2lg bg-background-secondary-default p-3.5">
-              <div className="min-w-0">
-                <p className="text-body-medium text-text-primary">Monitor new chats automatically</p>
-                <p className="mt-0.5 text-caption-1-regular text-text-secondary">
-                  Every new 1-to-1 customer chat is monitored by default. Mute personal contacts below.
-                </p>
-              </div>
-              <Switch
-                aria-label="Monitor new chats automatically"
-                isSelected={session.autoMonitorNewChats}
-                isDisabled={savingAutoMonitor}
-                onChange={(selected) => void toggleAutoMonitor(selected)}
-              />
-            </div>
+            <SwitchCard
+              title="Monitor new chats automatically"
+              description="Every new 1-to-1 customer chat is monitored by default. Mute personal contacts below."
+              size="sm"
+              isSelected={session.autoMonitorNewChats}
+              isDisabled={savingAutoMonitor}
+              onChange={(selected) => void toggleAutoMonitor(selected)}
+            />
 
             {chats.length > 0 && (
-              <InputBase
+              <SearchField
                 aria-label="Filter chats"
                 placeholder="Search contacts…"
-                leadingIcon={RiSearchLine}
                 value={chatQuery}
-                onChange={(event) => setChatQuery(event.target.value)}
-                fieldClassName="rounded-full bg-background-secondary-default"
+                onChange={setChatQuery}
               />
             )}
 
@@ -591,24 +596,16 @@ export function WhatsappClient({
               </div>
             )}
           </section>
-        </div>
+        </TabPanel>
 
-        {/* Right column: Live Groq AI Extraction Tester */}
-        <section className="flex flex-col gap-5 rounded-3xl border border-border-button-default bg-background-primary-default p-5 self-start">
-          <div className="flex items-start justify-between gap-4">
+        <TabPanel id="tester" className="pt-4">
+          <section className="flex max-w-3xl flex-col gap-5 rounded-3xl border border-border-button-default bg-background-primary-default p-5">
             <div>
-              <div className="flex items-center gap-2">
-                <RiSparklingLine className="size-5 text-accent-600" aria-hidden />
-                <p className="text-caption-1-semibold uppercase tracking-wide text-accent-600">
-                  Live Groq AI tester
-                </p>
-              </div>
-              <h2 className="mt-2 text-title-2-medium text-text-primary">Test order extraction</h2>
+              <h2 className="text-title-2-medium text-text-primary">Test order extraction</h2>
               <p className="mt-1 text-body-2-regular text-text-secondary">
-                Run real Groq structured extraction on Roman Urdu, Urdu, or English messages and optionally save them to your Orders inbox.
+                Run Groq structured extraction on Roman Urdu, Urdu, or English messages and optionally save them to Orders.
               </p>
             </div>
-          </div>
 
           {!groqConfigured && (
             <p className="rounded-xl bg-background-tertiary-error p-3 text-body-2-regular text-text-error-primary">
@@ -667,20 +664,13 @@ export function WhatsappClient({
             resize="vertical"
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2lg bg-background-secondary-default px-3.5 py-2.5">
-            <div>
-              <p className="text-body-2-medium text-text-primary">Save detected order to Orders inbox</p>
-              <p className="text-caption-1-regular text-text-tertiary">
-                Turn on to test the full PostgreSQL + Orders review pipeline end-to-end.
-              </p>
-            </div>
-            <Switch
-              size="sm"
-              aria-label="Save detected order to Orders inbox"
-              isSelected={saveToInbox}
-              onChange={setSaveToInbox}
-            />
-          </div>
+          <SwitchCard
+            title="Save detected order to Orders inbox"
+            description="Turn on to test the full PostgreSQL + Orders review pipeline end-to-end."
+            size="sm"
+            isSelected={saveToInbox}
+            onChange={setSaveToInbox}
+          />
 
           <Button
             leadingIcon={processing ? RiRefreshLine : RiSparklingLine}
@@ -774,13 +764,10 @@ export function WhatsappClient({
               {output.items.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {output.items.map((item, index) => (
-                    <span
-                      key={`${item.name}-${index}`}
-                      className="rounded-full bg-background-primary-default px-2.5 py-1 text-caption-1-semibold text-text-secondary"
-                    >
+                    <Chip key={`${item.name}-${index}`} color="blue" variant="subtle">
                       {item.quantity} × {item.name}
                       {item.variant ? ` · ${item.variant}` : ""}
-                    </span>
+                    </Chip>
                   ))}
                 </div>
               )}
@@ -803,8 +790,9 @@ export function WhatsappClient({
               </div>
             </div>
           )}
-        </section>
-      </div>
+          </section>
+        </TabPanel>
+      </Tabs>
 
       <AlertDialog
         isOpen={disconnectOpen}

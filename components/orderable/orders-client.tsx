@@ -6,10 +6,11 @@ import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Drawer } from "@/components/base/drawer/drawer";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { toast } from "@/components/base/toast/toast";
 import { DataTable, type StatusFilter } from "@/components/application/data-table/data-table";
 import { OrderDetail } from "@/components/orderable/order-detail";
 import type { Order, OrderStatus } from "@/lib/types";
-import { cx } from "@/utils/cx";
 
 const MANUAL_PAYMENT_OPTIONS = ["COD", "EasyPaisa", "JazzCash", "Bank Transfer", "Card"] as const;
 
@@ -72,6 +73,9 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
       });
       if (response.ok) {
         await refreshOrders(true);
+        toast.success(`Updated ${orderIds.length} ${orderIds.length === 1 ? "order" : "orders"}`);
+      } else {
+        toast.error("Could not update selected orders");
       }
     } finally {
       setBulkBusy(false);
@@ -115,6 +119,7 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
       setVariant("");
       setCreateOpen(false);
       setSelected(body.order);
+      toast.success("Manual order created");
     } catch {
       setCreateError("Network error while creating order.");
     } finally {
@@ -131,10 +136,9 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
     <div className="flex flex-col gap-6 pb-8">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-caption-1-semibold uppercase tracking-wide text-accent-600">Order inbox</p>
-          <h1 className="mt-2 text-title-1-medium text-text-primary">Orders</h1>
+          <h1 className="text-title-1-medium text-text-primary">Orders</h1>
           <p className="mt-1 max-w-xl text-body-regular text-text-secondary">
-            Review what Orderable found in your WhatsApp conversations, edit details, and make the final call.
+            Review orders detected in WhatsApp, edit details, and confirm or reject.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -230,26 +234,19 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
                 value={deliveryAddress}
                 onChange={setDeliveryAddress}
               />
-              <div className="flex flex-col gap-1.5">
-                <span className="text-body-medium text-text-primary">Payment method</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {MANUAL_PAYMENT_OPTIONS.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setPaymentMethod(option)}
-                      className={cx(
-                        "cursor-pointer rounded-lg border px-2.5 py-1.5 text-caption-1-semibold transition-colors",
-                        paymentMethod === option
-                          ? "border-accent-500 bg-accent-50 text-accent-700"
-                          : "border-border-button-default bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
-                      )}
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <Select
+                label="Payment method"
+                selectedKey={paymentMethod}
+                onSelectionChange={(key) => setPaymentMethod(String(key))}
+                className="w-full"
+                triggerClassName="w-full justify-between"
+              >
+                {MANUAL_PAYMENT_OPTIONS.map((option) => (
+                  <SelectItem key={option} id={option}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </Select>
               {createError && (
                 <p
                   role="alert"

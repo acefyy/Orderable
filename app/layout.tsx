@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "@/styles/globals.css";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
+import { Toaster } from "@/components/base/toast/toast";
 import { AppShell } from "@/components/orderable/app-shell";
 import { getPendingOrderCount } from "@/lib/data";
 import { isWebAppConfigured } from "@/lib/env";
@@ -43,6 +44,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <AppShell user={session?.user ?? null} pendingCount={pendingCount}>
             {children}
           </AppShell>
+          <Toaster />
         </DirectionProvider>
       </body>
     </html>
