@@ -8,43 +8,23 @@ import {
   useRef,
   useState,
   type ComponentType,
-  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  RiBankCardLine,
-  RiBookOpenLine,
   RiCheckboxCircleFill,
   RiCloseLine,
-  RiCodeBlock,
-  RiDatabase2Line,
-  RiGitMergeLine,
-  RiOrganizationChart,
   RiPaletteLine,
-  RiPlugLine,
   RiSchoolLine,
-  RiSettings6Line,
-  RiSettingsLine,
-  RiToolsFill,
-  RiStore2Line,
+  RiSmartphoneLine,
 } from "@remixicon/react";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { useTemplateCopy } from "@/components/foundations/template-copy/template-copy";
 import { cx } from "@/utils/cx";
 import { restoreAccent } from "@/components/application/theme/accent";
 import { SettingsAppearance } from "./settings-appearance";
-import { SettingsBilling } from "./settings-billing";
-import { SettingsDesktop } from "./settings-desktop";
-import { SettingsDeveloper } from "./settings-developer";
-import { SettingsGeneral } from "./settings-general";
-import { SettingsGit } from "./settings-git";
-import { SettingsModalContext } from "./settings-modal-context";
-import { SettingsPlugins } from "./settings-plugins";
 import { SettingsProfile } from "./settings-profile";
-import { SettingsRules } from "./settings-rules";
-import { SettingsSkills } from "./settings-skills";
-import { SettingsStorage } from "./settings-storage";
-import { SettingsTools } from "./settings-tools";
+import { SettingsWhatsApp } from "./settings-whatsapp";
+import { SettingsModalContext } from "./settings-modal-context";
 
 /**
  * Figma sources: Board UI → "Settings/Profile" (node 4081:13943) and
@@ -75,37 +55,12 @@ import { SettingsTools } from "./settings-tools";
  * (settings-modal-context.tsx).
  */
 
-export type SettingsPage =
-  | "general"
-  | "profile"
-  | "marketplace"
-  | "appearance"
-  | "billing"
-  | "rules"
-  | "tools"
-  | "storage"
-  | "desktop-general"
-  | "plugins"
-  | "developer"
-  | "skills"
-  | "git";
+export type SettingsPage = "profile" | "appearance" | "whatsapp";
 
 export interface SettingsModalProps {
-  /** Controlled open state, owned by the host page, sidebar, or menu. */
   isOpen: boolean;
-  /** Called by the backdrop, close button, and Escape key. */
   onClose: () => void;
-  /** Page selected each time the modal opens. */
   defaultPage?: SettingsPage;
-  /** Optional product artwork used by the animated Current plan card. */
-  planArtSrc?: string;
-  /** Optional marketplace pane, including its own fixed header and scroll region. */
-  marketplace?: ReactNode;
-  /**
-   * Where the Billing page's "View all invoices" goes, e.g. a full billing
-   * route in your app. Without it the link is left out.
-   */
-  billingHref?: string;
 }
 
 type IconComponent = ComponentType<{
@@ -123,64 +78,25 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
   {
     label: "Settings",
     items: [
-      { label: "General", icon: RiSettings6Line, page: "general" },
       { label: "Profile", icon: RiSchoolLine, page: "profile" },
-      { label: "Marketplace", icon: RiStore2Line, page: "marketplace" },
       { label: "Appearance", icon: RiPaletteLine, page: "appearance" },
-      { label: "Billing", icon: RiBankCardLine, page: "billing" },
-      { label: "Rules and Workflows", icon: RiOrganizationChart, page: "rules" },
-      { label: "Tools", icon: RiToolsFill, page: "tools" },
-      { label: "Storage", icon: RiDatabase2Line, page: "storage" },
-    ],
-  },
-  {
-    label: "Desktop app",
-    items: [
-      { label: "General", icon: RiSettingsLine, page: "desktop-general" },
-      { label: "Plugins", icon: RiPlugLine, page: "plugins" },
-      { label: "Developer", icon: RiCodeBlock, page: "developer" },
-    ],
-  },
-  {
-    label: "Customize",
-    items: [
-      { label: "Skills", icon: RiBookOpenLine, page: "skills" },
-      { label: "Git", icon: RiGitMergeLine, page: "git" },
+      { label: "WhatsApp", icon: RiSmartphoneLine, page: "whatsapp" },
     ],
   },
 ];
 
 const PAGE_TITLES: Record<SettingsPage, string> = {
-  general: "General",
   profile: "Profile",
-  storage: "Storage",
-  tools: "Tools",
-  marketplace: "Marketplace",
   appearance: "Appearance",
-  billing: "Billing",
-  rules: "Rules and Workflows",
-  "desktop-general": "Desktop app",
-  plugins: "Plugins",
-  developer: "Developer",
-  skills: "Skills",
-  git: "Git",
+  whatsapp: "WhatsApp",
 };
 
-export function SettingsModal({
-  isOpen,
-  onClose,
-  defaultPage = "general",
-  planArtSrc,
-  marketplace,
-  billingHref,
-}: SettingsModalProps) {
+export function SettingsModal({ isOpen, onClose, defaultPage = "profile" }: SettingsModalProps) {
   const direction = useDirection();
   // Only the modal's own chrome is translated, one string at a time: the pages
   // and the marketplace pane bring their own copy.
   const localize = useTemplateCopy();
   const [page, setPage] = useState<SettingsPage>(defaultPage);
-  // Every page is built in; Marketplace only exists once its pane is passed in.
-  const hasPage = (id: SettingsPage) => id !== "marketplace" || marketplace != null;
 
   // The Appearance page's accent pick is stored. Putting it back here, where
   // the modal mounts (closed), keeps the component self-contained in customer
@@ -227,8 +143,7 @@ export function SettingsModal({
     if (isOpen) {
       if (unmountTimer.current) clearTimeout(unmountTimer.current);
       // Marketplace without its pane falls back to General.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the open transition resets the page (pre-existing pattern)
-      setPage(hasPage(defaultPage) ? defaultPage : "general");
+      setPage(defaultPage);
       resetFade();
       setMounted(true);
       // Double rAF: the panel must commit its hidden state before the
@@ -259,39 +174,15 @@ export function SettingsModal({
 
   if (!mounted || typeof document === "undefined") return null;
 
-  // Page ids are compared here, outside the markup, so the site's copy
-  // catalog never mistakes them for display text.
-  const listed = (item: NavEntry) => item.page !== "marketplace" || marketplace != null;
-  const marketplaceOpen = page === "marketplace" && marketplace != null;
   const pageBody =
     page === "profile" ? (
       <SettingsProfile onSaved={showSavedToast} />
-    ) : page === "storage" ? (
-      <SettingsStorage />
-    ) : page === "tools" ? (
-      <SettingsTools />
     ) : page === "appearance" ? (
       <SettingsAppearance />
-    ) : page === "billing" ? (
-      <SettingsBilling billingHref={billingHref} />
-    ) : page === "rules" ? (
-      <SettingsRules />
-    ) : page === "desktop-general" ? (
-      <SettingsDesktop />
-    ) : page === "plugins" ? (
-      <SettingsPlugins />
-    ) : page === "developer" ? (
-      <SettingsDeveloper />
-    ) : page === "skills" ? (
-      <SettingsSkills />
-    ) : page === "git" ? (
-      <SettingsGit />
     ) : (
-      <SettingsGeneral planArtSrc={planArtSrc} />
+      <SettingsWhatsApp />
     );
-  // General, Profile, Tools and Storage carry their own section rhythm; the
-  // other pages return their sections bare and take the modal's 24px stack.
-  const stacked = page !== "general" && page !== "profile" && page !== "tools" && page !== "storage";
+  const stacked = page !== "profile";
 
   return createPortal(
     <div dir={direction} className="fixed inset-0 z-100 flex items-center justify-center p-4" role="presentation">
@@ -346,7 +237,7 @@ export function SettingsModal({
             <div key={group.label} className="flex w-full flex-col gap-1.5 pt-1">
               <span className="hidden ps-2 text-body-medium text-text-secondary sm:block">{localize(group.label)}</span>
               <div className="flex w-full flex-col gap-1">
-                {group.items.filter(listed).map((item) => {
+                {group.items.map((item) => {
                   const selected = item.page === page;
                   const label = localize(item.label);
                   return (
@@ -385,15 +276,12 @@ export function SettingsModal({
         {/* Content pane — fixed title row, scrollable page below */}
         <SettingsModalContext.Provider value={modalActions}>
         <div className="flex min-w-0 flex-1 flex-col">
-          {marketplaceOpen ? marketplace : <>
+          <>
           {/* Storage keeps a tighter title gap: its page already carries
               10px of scroll-safe headroom for the upload progress badge, so
               the shared pb-3 read as a double margin above the dropzone. */}
           <div
-            className={cx(
-              "flex shrink-0 items-center justify-between px-4 pt-8 sm:px-8",
-              page === "storage" ? "pb-1.5" : "pb-3",
-            )}
+            className="flex shrink-0 items-center justify-between px-4 pb-3 pt-8 sm:px-8"
           >
             <h2 className="text-title-3-medium text-text-primary">{localize(PAGE_TITLES[page])}</h2>
             <button
@@ -419,7 +307,7 @@ export function SettingsModal({
                 own surface, easing in over the first 24px scrolled. */}
             <ScrollFade progress={fade.progress} surfaceClassName="from-background-full" />
           </div>
-          </>}
+          </>
         </div>
         </SettingsModalContext.Provider>
       </div>

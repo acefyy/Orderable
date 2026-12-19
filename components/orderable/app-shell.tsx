@@ -30,6 +30,10 @@ export function AppShell({
   if (
     pathname.startsWith("/sign-in") ||
     pathname.startsWith("/sign-up") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password") ||
+    pathname.startsWith("/privacy") ||
+    pathname.startsWith("/demo") ||
     pathname.startsWith("/setup") ||
     (!user && pathname === "/")
   ) {

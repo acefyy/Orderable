@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { isRetryableWhatsAppMessage } from "@/lib/orders/processing";
 import {
   conversations,
   messages,
@@ -226,6 +227,60 @@ export async function getMonitoredChats(userId: string): Promise<MonitoredChatIn
     lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
     isMonitored: row.isMonitored,
   }));
+}
+
+export type WhatsAppFailureMessage = {
+  id: string;
+  conversationId: string;
+  chatId: string;
+  customerName: string | null;
+  messageType: string;
+  content: string;
+  timestamp: string;
+  processingStatus: "failed" | "awaiting_processing";
+  processingError: string | null;
+  retryable: boolean;
+};
+
+export async function getWhatsAppFailureMessages(
+  userId: string,
+  limit = 50,
+): Promise<{ messages: WhatsAppFailureMessage[]; hasMore: boolean }> {
+  const database = requireDb();
+  const rows = await database
+    .select({
+      id: messages.id,
+      conversationId: messages.conversationId,
+      chatId: conversations.chatId,
+      customerName: conversations.customerName,
+      messageType: messages.messageType,
+      content: messages.content,
+      timestamp: messages.timestamp,
+      processingStatus: messages.processingStatus,
+      processingError: messages.processingError,
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(conversations.userId, userId),
+        inArray(messages.processingStatus, ["failed", "awaiting_processing"]),
+      ),
+    )
+    .orderBy(desc(messages.timestamp))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  return {
+    messages: rows.slice(0, limit).map((row) => ({
+      ...row,
+      timestamp: row.timestamp.toISOString(),
+      processingStatus: row.processingStatus as "failed" | "awaiting_processing",
+      retryable: isRetryableWhatsAppMessage(row.messageType),
+    })),
+    hasMore,
+  };
 }
 
 export async function getPendingOrderCount(userId: string): Promise<number> {

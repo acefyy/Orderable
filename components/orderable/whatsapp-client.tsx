@@ -30,6 +30,8 @@ import { SwitchCard } from "@/components/base/switch/switch-card";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
+import { WhatsAppRecovery } from "@/components/orderable/whatsapp-recovery";
+import { toast } from "@/components/base/toast/toast";
 import type { AiExtraction } from "@/lib/ai/schema";
 import type { MonitoredChatInfo, WhatsAppSessionInfo } from "@/lib/types";
 import { cx } from "@/utils/cx";
@@ -103,6 +105,7 @@ export function WhatsappClient({
   const [connecting, setConnecting] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(initialSession.lastError);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Monitored chats state
@@ -188,14 +191,27 @@ export function WhatsappClient({
   };
 
   const handleDisconnect = async () => {
-    const response = await fetch("/api/whatsapp/disconnect", { method: "POST" });
-    const body = (await response.json()) as {
-      session?: WhatsAppSessionInfo;
-      workerReachable?: boolean;
-    };
-    if (body.session) setSession(body.session);
-    if (typeof body.workerReachable === "boolean") setWorkerReachable(body.workerReachable);
-    setConnectionError(null);
+    setDisconnectError(null);
+    try {
+      const response = await fetch("/api/whatsapp/disconnect", { method: "POST" });
+      const body = (await response.json()) as {
+        session?: WhatsAppSessionInfo;
+        workerReachable?: boolean;
+        error?: string;
+      };
+      if (typeof body.workerReachable === "boolean") setWorkerReachable(body.workerReachable);
+      if (!response.ok || !body.session || body.session.connectionStatus !== "disconnected") {
+        throw new Error(body.error ?? "The worker has not confirmed disconnection. Please retry.");
+      }
+      setSession(body.session);
+      setConnectionError(null);
+      toast.success("WhatsApp disconnected");
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : "Disconnect could not be confirmed. Please retry.";
+      setDisconnectError(message);
+      setConnectionError(message);
+      throw failure;
+    }
   };
 
   const toggleAutoMonitor = async (enabled: boolean) => {
@@ -206,10 +222,11 @@ export function WhatsappClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ autoMonitorNewChats: enabled }),
       });
-      if (response.ok) {
-        const body = (await response.json()) as { session: WhatsAppSessionInfo };
-        setSession(body.session);
-      }
+      if (!response.ok) throw new Error("The monitoring preference could not be saved.");
+      const body = (await response.json()) as { session: WhatsAppSessionInfo };
+      setSession(body.session);
+    } catch {
+      toast.error("Monitoring preference was not saved. Please try again.");
     } finally {
       setSavingAutoMonitor(false);
     }
@@ -226,15 +243,13 @@ export function WhatsappClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ isMonitored: nextValue }),
       });
-      if (!response.ok) {
-        setChats((current) =>
-          current.map((item) =>
-            item.id === chat.id ? { ...item, isMonitored: chat.isMonitored } : item,
-          ),
-        );
-      } else {
-        void pollStatus();
-      }
+      if (!response.ok) throw new Error("Chat monitoring could not be updated.");
+      void pollStatus();
+    } catch {
+      setChats((current) =>
+        current.map((item) => item.id === chat.id ? { ...item, isMonitored: chat.isMonitored } : item),
+      );
+      toast.error("Chat monitoring was not changed. Please try again.");
     } finally {
       setUpdatingChatId(null);
     }
@@ -244,6 +259,7 @@ export function WhatsappClient({
     setProcessing(true);
     setSimError(null);
     setSavedOrderId(null);
+    setOutput(null);
     try {
       const response = await fetch("/api/simulate", {
         method: "POST",
@@ -275,7 +291,12 @@ export function WhatsappClient({
 
   const copyText = async (value: string | null, kind: "code" | "reply") => {
     if (!value) return;
-    await navigator.clipboard.writeText(value);
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      toast.error("Clipboard access failed. Please select and copy the text manually.");
+      return;
+    }
     if (kind === "code") {
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 1800);
@@ -317,7 +338,7 @@ export function WhatsappClient({
         <div className="flex items-start gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
           <RiErrorWarningLine className="mt-0.5 size-5 shrink-0 text-status-orange-text" aria-hidden />
           <div className="min-w-0">
-            <p className="text-body-medium text-text-primary">WhatsApp worker process is not running</p>
+            <p className="text-body-medium text-text-primary">WhatsApp worker is unavailable</p>
             <p className="mt-1 text-body-2-regular text-text-secondary">
               Start the Baileys worker with{" "}
               <code className="rounded-md bg-background-primary-default px-1.5 py-0.5 font-mono text-caption-1-semibold text-text-primary">
@@ -332,6 +353,12 @@ export function WhatsappClient({
           </div>
         </div>
       )}
+
+      <section className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+        <p className="text-body-2-regular text-text-secondary">
+          Monitoring stores supported messages in your workspace and sends monitored text and recent monitored conversation context to Groq for extraction. Muted messages are not used for AI extraction. Unsupported media is not uploaded; only a manual-review notice is saved. You stay in control of replies. <Link href="/privacy" className="text-accent-600 underline">Data handling details</Link>
+        </p>
+      </section>
 
       <Tabs defaultSelectedKey="connection">
         <TabList aria-label="WhatsApp sections">
@@ -794,15 +821,19 @@ export function WhatsappClient({
         </TabPanel>
       </Tabs>
 
+      <WhatsAppRecovery />
+
       <AlertDialog
         isOpen={disconnectOpen}
         onOpenChange={setDisconnectOpen}
         title="Disconnect WhatsApp?"
-        description="Orderable will log out this linked device and stop detecting new orders until you reconnect. Existing orders stay saved."
+        description="Orderable will log out this linked device and stop receiving new messages until you reconnect. Messages already received may finish processing, and existing orders stay saved."
         confirmLabel="Disconnect"
         pendingLabel="Disconnecting…"
         onConfirm={handleDisconnect}
-      />
+      >
+        {disconnectError && <p role="alert" className="text-body-2-regular text-text-error-primary">{disconnectError}</p>}
+      </AlertDialog>
     </div>
   );
 }

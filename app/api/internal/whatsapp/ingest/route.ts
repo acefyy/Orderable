@@ -31,8 +31,8 @@ export async function POST(request: Request) {
 
   try {
     const result = await ingestWhatsAppMessage(parsed.data);
-    if (result.action === "failed") {
-      // Non-2xx lets the worker retry transient AI/network failures.
+    if (result.action === "failed" && parsed.data.messageType !== "unsupported_media") {
+      // Transient AI/network failures remain in the durable worker outbox for retry.
       return NextResponse.json(
         { ok: false, error: result.error ?? "AI extraction failed", result },
         { status: 502 },

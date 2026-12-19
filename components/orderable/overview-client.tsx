@@ -109,10 +109,10 @@ export function OverviewClient({
       icon: RiInboxArchiveLine,
       label: "Total orders",
       value: String(data.stats.total),
-      delta: `${wa.monitoredChatsCount} chats`,
+      delta: "All time",
       deltaColor: "neutral",
       tone: "blue",
-      caption: "Across monitored chats",
+      caption: "WhatsApp and manual orders",
     },
     {
       icon: RiPulseLine,

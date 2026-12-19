@@ -15,6 +15,15 @@ export async function POST() {
     const userId = session.user.id;
     const dbSession = await getOrCreateWhatsAppSession(userId);
     const workerResult = await disconnectWorkerSession(userId);
+    if (!workerResult.ok) {
+      return NextResponse.json(
+        {
+          error: "WhatsApp disconnect could not be confirmed. Your connection is unchanged; retry when the worker is available.",
+          workerReachable: workerResult.reachable,
+        },
+        { status: 503 },
+      );
+    }
 
     if (db) {
       await db
@@ -34,7 +43,7 @@ export async function POST() {
     const updated = await getWhatsAppSummary(userId);
     return NextResponse.json({
       session: updated,
-      workerReachable: workerResult.ok ? true : workerResult.reachable,
+      workerReachable: true,
     });
   } catch (error) {
     return handleRouteError("Failed to disconnect WhatsApp", error);

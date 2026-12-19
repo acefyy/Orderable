@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/lib/db";
 import {
   conversations,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { getOrCreateWhatsAppSession } from "@/lib/data";
 import { processIncomingMessage, type ActiveOrderContext } from "@/lib/ai/processor";
+import { buildAiHistory } from "@/lib/orders/processing";
 import type { AiExtraction } from "@/lib/ai/schema";
 
 export type IngestMessageInput = {
@@ -60,6 +62,7 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
   }
 
   const content = input.content.trim();
+  const unsupportedMedia = input.messageType === "unsupported_media";
   if (!content) {
     return { ignored: true, reason: "Empty message", action: "no_order" };
   }
@@ -87,7 +90,11 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
     )
     .limit(1);
 
-  const retryMessage = existingMessage[0]?.processingStatus === "failed" ? existingMessage[0] : null;
+  const retryMessage =
+    existingMessage[0]?.processingStatus === "failed" ||
+    existingMessage[0]?.processingStatus === "awaiting_processing"
+      ? existingMessage[0]
+      : null;
   if (existingMessage[0] && !retryMessage) {
     return {
       duplicate: true,
@@ -123,7 +130,7 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
         .set({
           contactName: resolvedName ?? existingChat[0].contactName,
           phoneNumber: resolvedPhone ?? existingChat[0].phoneNumber,
-          lastMessage: content.slice(0, 280),
+          lastMessage: isMonitored ? content.slice(0, 280) : existingChat[0].lastMessage,
           lastMessageAt: validTimestamp,
           updatedAt: new Date(),
         })
@@ -138,7 +145,7 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
           chatId: input.chatId,
           contactName: resolvedName,
           phoneNumber: resolvedPhone,
-          lastMessage: content.slice(0, 280),
+          lastMessage: isMonitored ? content.slice(0, 280) : null,
           lastMessageAt: validTimestamp,
           isMonitored,
         })
@@ -180,7 +187,20 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
     conversationId = createdConv.id;
   }
 
-  // Store raw message (always preserved). On retry, reuse the existing row.
+  // Muted messages do not enter message storage or AI history. Keep only chat metadata.
+  if (direction === "incoming" && !isMonitored && !input.skipMonitoringCheck) {
+    return {
+      ignored: true,
+      reason: "Chat monitoring is turned off for this contact.",
+      conversationId,
+      action: "ignored_muted",
+    };
+  }
+
+  // Unsupported media is retained as a generic manual-review marker and never reaches AI.
+  const unsupportedError = unsupportedMedia ? "Unsupported WhatsApp media requires manual review." : null;
+
+  // Store the message; retries reuse the existing row so the unique WhatsApp ID remains stable.
   let storedMessage: { id: string };
   if (retryMessage) {
     const [updatedMessage] = await db
@@ -191,8 +211,8 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
         messageType: input.messageType ?? "text",
         content,
         timestamp: validTimestamp,
-        processingStatus: direction === "outgoing" ? "processed" : "awaiting_processing",
-        processingError: null,
+        processingStatus: direction === "outgoing" ? "processed" : unsupportedError ? "failed" : "awaiting_processing",
+        processingError: unsupportedError,
       })
       .where(eq(messages.id, retryMessage.id))
       .returning({ id: messages.id });
@@ -208,7 +228,8 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
         messageType: input.messageType ?? "text",
         content,
         timestamp: validTimestamp,
-        processingStatus: direction === "outgoing" ? "processed" : "awaiting_processing",
+        processingStatus: direction === "outgoing" ? "processed" : unsupportedError ? "failed" : "awaiting_processing",
+        processingError: unsupportedError,
       })
       .returning({ id: messages.id });
     storedMessage = insertedMessage;
@@ -219,6 +240,15 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
       conversationId,
       messageId: storedMessage.id,
       action: "stored_outgoing",
+    };
+  }
+
+  if (unsupportedMedia) {
+    return {
+      conversationId,
+      messageId: storedMessage.id,
+      action: "failed",
+      error: unsupportedError ?? "Unsupported media requires manual review.",
     };
   }
 
@@ -282,13 +312,7 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
     };
   }
 
-  const orderedHistory = recentMessages
-    .reverse()
-    .map((msg) => ({
-      direction: msg.direction,
-      content: msg.content,
-      timestamp: msg.timestamp.toISOString(),
-    }));
+  const orderedHistory = buildAiHistory(recentMessages);
 
   let extraction: AiExtraction;
   try {
@@ -318,12 +342,10 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
     };
   }
 
-  await db
-    .update(messages)
-    .set({ processingStatus: "processed", processingError: null })
-    .where(eq(messages.id, storedMessage.id));
-
   if (!extraction.isOrder) {
+    await db.batch([
+      db.update(messages).set({ processingStatus: "processed", processingError: null }).where(eq(messages.id, storedMessage.id)),
+    ]);
     return {
       conversationId,
       messageId: storedMessage.id,
@@ -348,29 +370,30 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
     const nextMissing = Array.from(
       new Set([...(activeOrderRow.missingInformation ?? []), "Seller review for cancellation"]),
     );
-    await db
-      .update(orders)
-      .set({
-        status: "needs_information",
-        aiSummary: extraction.summary,
-        suggestedReply:
-          extraction.suggestedReply ??
-          "We received your cancellation request. Please confirm if you want us to cancel your order.",
-        missingInformation: nextMissing,
-        confidence: extraction.confidence,
-        lastMessageAt: validTimestamp,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, activeOrderRow.id));
-
-    await db.insert(orderEvents).values({
-      userId: input.userId,
-      orderId: activeOrderRow.id,
-      eventType: "cancellation_requested",
-      previousValue: { status: activeOrderRow.status },
-      newValue: { status: "needs_information" },
-      description: `${customerName} · requested cancellation`,
-    });
+    await db.batch([
+      db.update(orders)
+        .set({
+          status: "needs_information",
+          aiSummary: extraction.summary,
+          suggestedReply:
+            extraction.suggestedReply ??
+            "We received your cancellation request. Please confirm if you want us to cancel your order.",
+          missingInformation: nextMissing,
+          confidence: extraction.confidence,
+          lastMessageAt: validTimestamp,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, activeOrderRow.id)),
+      db.insert(orderEvents).values({
+        userId: input.userId,
+        orderId: activeOrderRow.id,
+        eventType: "cancellation_requested",
+        previousValue: { status: activeOrderRow.status },
+        newValue: { status: "needs_information" },
+        description: `${customerName} · requested cancellation`,
+      }),
+      db.update(messages).set({ processingStatus: "processed", processingError: null }).where(eq(messages.id, storedMessage.id)),
+    ]);
 
     return {
       conversationId,
@@ -383,6 +406,9 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
 
   // A cancellation with no active order must never create a brand-new order.
   if (extraction.messageType === "cancellation") {
+    await db.batch([
+      db.update(messages).set({ processingStatus: "processed", processingError: null }).where(eq(messages.id, storedMessage.id)),
+    ]);
     return {
       conversationId,
       messageId: storedMessage.id,
@@ -403,44 +429,49 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
         ? extraction.paymentMethod
         : activeOrderRow.paymentMethod;
 
-    await db
-      .update(orders)
-      .set({
-        status: nextStatus,
-        customerName,
-        customerPhone,
-        deliveryAddress: mergedAddress,
-        paymentMethod: mergedPayment,
-        confidence: extraction.confidence,
-        aiSummary: extraction.summary,
-        suggestedReply: extraction.suggestedReply,
-        missingInformation: extraction.missingInformation,
-        lastMessageAt: validTimestamp,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, activeOrderRow.id));
-
+    const updateStatements: BatchItem<"pg">[] = [
+      db.update(orders)
+        .set({
+          status: nextStatus,
+          customerName,
+          customerPhone,
+          deliveryAddress: mergedAddress,
+          paymentMethod: mergedPayment,
+          confidence: extraction.confidence,
+          aiSummary: extraction.summary,
+          suggestedReply: extraction.suggestedReply,
+          missingInformation: extraction.missingInformation,
+          lastMessageAt: validTimestamp,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, activeOrderRow.id)),
+    ];
     if (extraction.items.length > 0) {
-      await db.delete(orderItems).where(eq(orderItems.orderId, activeOrderRow.id));
-      await db.insert(orderItems).values(
-        extraction.items.map((item) => ({
-          orderId: activeOrderRow.id,
-          itemName: item.name,
-          quantity: item.quantity,
-          variant: item.variant,
-          notes: item.notes,
-        })),
+      updateStatements.push(
+        db.delete(orderItems).where(eq(orderItems.orderId, activeOrderRow.id)),
+        db.insert(orderItems).values(
+          extraction.items.map((item) => ({
+            orderId: activeOrderRow.id,
+            itemName: item.name,
+            quantity: item.quantity,
+            variant: item.variant,
+            notes: item.notes,
+          })),
+        ),
       );
     }
-
-    await db.insert(orderEvents).values({
-      userId: input.userId,
-      orderId: activeOrderRow.id,
-      eventType: nextStatus === "needs_information" ? "needs_information" : "updated",
-      previousValue: { status: activeOrderRow.status },
-      newValue: { status: nextStatus, missingInformation: extraction.missingInformation },
-      description: `${customerName} · ${extraction.summary}`,
-    });
+    updateStatements.push(
+      db.insert(orderEvents).values({
+        userId: input.userId,
+        orderId: activeOrderRow.id,
+        eventType: nextStatus === "needs_information" ? "needs_information" : "updated",
+        previousValue: { status: activeOrderRow.status },
+        newValue: { status: nextStatus, missingInformation: extraction.missingInformation },
+        description: `${customerName} · ${extraction.summary}`,
+      }),
+      db.update(messages).set({ processingStatus: "processed", processingError: null }).where(eq(messages.id, storedMessage.id)),
+    );
+    await db.batch(updateStatements as [BatchItem<"pg">, ...BatchItem<"pg">[]]);
 
     return {
       conversationId,
@@ -451,10 +482,15 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
     };
   }
 
-  // Create new order
-  const [createdOrder] = await db
-    .insert(orders)
-    .values({
+  // Create the order and all dependent rows in one Neon HTTP batch transaction.
+  const createdOrderId = crypto.randomUUID();
+  const itemSummary =
+    extraction.items.length > 0
+      ? extraction.items.map((item) => `${item.quantity} ${item.name}`).join(", ")
+      : extraction.summary;
+  const createStatements: BatchItem<"pg">[] = [
+    db.insert(orders).values({
+      id: createdOrderId,
       userId: input.userId,
       conversationId,
       status: nextStatus,
@@ -470,42 +506,41 @@ export async function ingestWhatsAppMessage(input: IngestMessageInput): Promise<
       suggestedReply: extraction.suggestedReply,
       missingInformation: extraction.missingInformation,
       lastMessageAt: validTimestamp,
-    })
-    .returning();
-
+    }),
+  ];
   if (extraction.items.length > 0) {
-    await db.insert(orderItems).values(
-      extraction.items.map((item) => ({
-        orderId: createdOrder.id,
-        itemName: item.name,
-        quantity: item.quantity,
-        variant: item.variant,
-        notes: item.notes,
-      })),
+    createStatements.push(
+      db.insert(orderItems).values(
+        extraction.items.map((item) => ({
+          orderId: createdOrderId,
+          itemName: item.name,
+          quantity: item.quantity,
+          variant: item.variant,
+          notes: item.notes,
+        })),
+      ),
     );
   }
-
-  const itemSummary =
-    extraction.items.length > 0
-      ? extraction.items.map((item) => `${item.quantity} ${item.name}`).join(", ")
-      : extraction.summary;
-
-  await db.insert(orderEvents).values({
-    userId: input.userId,
-    orderId: createdOrder.id,
-    eventType: nextStatus === "needs_information" ? "needs_information" : "detected",
-    newValue: {
-      status: nextStatus,
-      confidence: extraction.confidence,
-      missingInformation: extraction.missingInformation,
-    },
-    description: `${customerName} · ${itemSummary}`,
-  });
+  createStatements.push(
+    db.insert(orderEvents).values({
+      userId: input.userId,
+      orderId: createdOrderId,
+      eventType: nextStatus === "needs_information" ? "needs_information" : "detected",
+      newValue: {
+        status: nextStatus,
+        confidence: extraction.confidence,
+        missingInformation: extraction.missingInformation,
+      },
+      description: `${customerName} · ${itemSummary}`,
+    }),
+    db.update(messages).set({ processingStatus: "processed", processingError: null }).where(eq(messages.id, storedMessage.id)),
+  );
+  await db.batch(createStatements as [BatchItem<"pg">, ...BatchItem<"pg">[]]);
 
   return {
     conversationId,
     messageId: storedMessage.id,
-    orderId: createdOrder.id,
+    orderId: createdOrderId,
     action: "order_created",
     extraction,
   };

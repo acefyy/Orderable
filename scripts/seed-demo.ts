@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { demoSeedConfiguration } from "../lib/security/demo-seed";
 
 for (const envFile of [".env.local", ".env"]) {
   if (existsSync(envFile) && typeof process.loadEnvFile === "function") {
@@ -11,10 +12,8 @@ for (const envFile of [".env.local", ".env"]) {
   }
 }
 
-if (!process.env.DATABASE_URL) {
-  console.error("DATABASE_URL is not set. Add it to .env.local or your environment first.");
-  process.exit(1);
-}
+const seedConfig = demoSeedConfiguration(process.env);
+process.env.DATABASE_URL = seedConfig.databaseUrl;
 
 const { eq } = await import("drizzle-orm");
 const { hashPassword } = await import("better-auth/crypto");
@@ -34,8 +33,8 @@ if (!db) {
   process.exit(1);
 }
 
-const DEMO_EMAIL = "demo@orderable.local";
-const DEMO_PASSWORD = "demo12345";
+const DEMO_EMAIL = seedConfig.email;
+const DEMO_PASSWORD = seedConfig.password;
 const DEMO_NAME = "Demo Seller";
 
 function minutesAgo(minutes: number): Date {
@@ -180,8 +179,7 @@ const SEED_ORDERS: SeedOrder[] = [
 
 const existing = await db.select({ id: user.id }).from(user).where(eq(user.email, DEMO_EMAIL)).limit(1);
 if (existing[0]) {
-  console.log(`Removing previous demo workspace (${DEMO_EMAIL})…`);
-  await db.delete(user).where(eq(user.id, existing[0].id));
+  throw new Error("The development demo account already exists. No existing account or data was changed.");
 }
 
 const userId = randomUUID();
@@ -281,5 +279,5 @@ for (const [index, seed] of SEED_ORDERS.entries()) {
 
 console.log(`Seeded ${SEED_ORDERS.length} demo orders.`);
 console.log(`Sign in with email: ${DEMO_EMAIL}`);
-console.log(`Password: ${DEMO_PASSWORD}`);
+console.log("Use the unique password supplied in SEED_DEMO_PASSWORD.");
 process.exit(0);

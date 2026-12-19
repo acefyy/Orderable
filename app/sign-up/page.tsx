@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default function SignUpPage() {
   if (!isWebAppConfigured()) {
-    redirect("/setup");
+    redirect("/");
   }
   return <SignUpForm />;
 }

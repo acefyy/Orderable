@@ -16,6 +16,7 @@ import makeWASocket, {
 } from "baileys";
 import { Boom } from "@hapi/boom";
 import QRCode from "qrcode";
+import { DurableIngestQueue } from "./queue";
 
 // Load env files with the same precedence as Next.js in production.
 // Existing process env (e.g. PM2 `env`) is never overwritten.
@@ -184,7 +185,7 @@ function extractTextFromMessage(message: WAMessage["message"]): { content: strin
   if (message.viewOnceMessageV2?.message) {
     return extractTextFromMessage(message.viewOnceMessageV2.message);
   }
-  return null;
+  return { content: "Unsupported WhatsApp media requires manual review.", messageType: "unsupported_media" };
 }
 
 function snapshotSession(session: ManagedSession) {
@@ -297,25 +298,86 @@ async function resolvePnJidForLid(socket: WASocket, lidJid: string): Promise<str
   }
 }
 
-// Ingest requests for one seller must run in order: two messages from a new
-// chat arriving at once would otherwise race to create the conversation row.
-const ingestQueues = new Map<string, Promise<void>>();
+// Disk outbox survives worker restarts. Each seller is drained serially and
+// a failed head blocks later messages for that seller until it is accepted.
+const durableIngestQueue = new DurableIngestQueue<Record<string, unknown>>(AUTH_BASE_DIR);
+const ingestDrains = new Map<string, Promise<void>>();
+const ingestRetryTimers = new Map<string, NodeJS.Timeout>();
+const purgingUsers = new Set<string>();
 
-function enqueueIngest(userId: string, payload: Record<string, unknown>): void {
-  const previous = ingestQueues.get(userId) ?? Promise.resolve();
-  const next = previous
-    .then(() =>
-      postToWeb("/api/internal/whatsapp/ingest", payload, { timeoutMs: 60_000, attempts: 3 }),
-    )
-    .then(() => undefined)
-    .catch((err) => {
-      console.error(`[worker] Ingest queue error for ${userId}:`, err);
-    })
+async function drainSellerIngest(userId: string): Promise<void> {
+  if (purgingUsers.has(userId)) return;
+  const entry = await durableIngestQueue.head(userId);
+  if (!entry) {
+    const queue = await durableIngestQueue.list();
+    const pending = queue.find((candidate) => candidate.userId === userId);
+    if (pending && !ingestRetryTimers.has(userId)) {
+      const timer = setTimeout(() => {
+        ingestRetryTimers.delete(userId);
+        startSellerIngestDrain(userId);
+      }, Math.max(1, pending.nextAttemptAt - Date.now()));
+      timer.unref();
+      ingestRetryTimers.set(userId, timer);
+    }
+    return;
+  }
+
+  const accepted = await postToWeb("/api/internal/whatsapp/ingest", entry.payload, {
+    timeoutMs: 20_000,
+    attempts: 3,
+  });
+  if (accepted) {
+    await durableIngestQueue.acknowledge(entry.id);
+  } else {
+    await durableIngestQueue.defer(entry.id, "Ingest endpoint did not accept message");
+  }
+  await drainSellerIngest(userId);
+}
+
+function startSellerIngestDrain(userId: string) {
+  if (ingestDrains.has(userId) || purgingUsers.has(userId)) return;
+  const task = drainSellerIngest(userId)
+    .catch((err) => console.error(`[worker] Durable ingest queue error for ${userId}:`, err))
     .finally(() => {
-      if (ingestQueues.get(userId) === next) ingestQueues.delete(userId);
+      if (ingestDrains.get(userId) === task) ingestDrains.delete(userId);
     });
-  ingestQueues.set(userId, next);
-  void next;
+  ingestDrains.set(userId, task);
+}
+
+async function enqueueIngest(userId: string, payload: Record<string, unknown>): Promise<void> {
+  const id = String(payload.whatsappMessageId ?? "");
+  if (!id || purgingUsers.has(userId)) return;
+  try {
+    await durableIngestQueue.enqueue({
+      id: `${userId}:${id}`,
+      userId,
+      payload,
+      attempts: 0,
+      nextAttemptAt: Date.now(),
+      lastError: null,
+    });
+    startSellerIngestDrain(userId);
+  } catch (err) {
+    console.error(`[worker] Could not persist incoming message for ${userId}:`, err);
+  }
+}
+
+async function purgeSellerIngest(userId: string): Promise<void> {
+  purgingUsers.add(userId);
+  const timer = ingestRetryTimers.get(userId);
+  if (timer) clearTimeout(timer);
+  ingestRetryTimers.delete(userId);
+  const activeDrain = ingestDrains.get(userId);
+  if (activeDrain) {
+    await new Promise<void>((resolve) => {
+      const timeout = setTimeout(resolve, 65_000);
+      void activeDrain.then(
+        () => { clearTimeout(timeout); resolve(); },
+        () => { clearTimeout(timeout); resolve(); },
+      );
+    });
+  }
+  await durableIngestQueue.removeUser(userId);
 }
 
 function getOrInitManagedSession(userId: string): ManagedSession {
@@ -591,7 +653,7 @@ async function openUserSession(
 
       // Ingest must not block the Baileys event loop; queue per seller so
       // messages keep their order and retry on transient failures.
-      enqueueIngest(userId, {
+      await enqueueIngest(userId, {
         userId,
         chatId: resolvedJid,
         whatsappMessageId,
@@ -1013,8 +1075,21 @@ async function startServer() {
         return sendJson(res, 200, snapshot);
       }
 
+      const body = await readJsonBody(req);
+      if (!body.ok) {
+        return sendJson(res, body.status, { error: body.error });
+      }
+      if (body.data.purgePending !== undefined && typeof body.data.purgePending !== "boolean") {
+        return sendJson(res, 400, { error: "purgePending must be a boolean" });
+      }
+      const purgePending = body.data.purgePending === true;
+      if (purgePending) await purgeSellerIngest(userId);
       const snapshot = await disconnectUserSession(userId);
-      return sendJson(res, 200, { ok: true, session: snapshot });
+      return sendJson(res, 200, {
+        ok: true,
+        session: { ...snapshot, status: "disconnected" },
+        ...(purgePending ? { pendingPurged: true } : {}),
+      });
     } catch (err) {
       console.error(`[worker] Error handling ${action} for ${userId}:`, err);
       return sendJson(res, 500, {
@@ -1038,6 +1113,9 @@ async function startServer() {
     console.log(
       `[worker] Orderable WhatsApp worker listening on http://${WORKER_HOST}:${WORKER_PORT} (web: ${APP_URL})`,
     );
+    void durableIngestQueue.list().then((entries) => {
+      for (const userId of new Set(entries.map((entry) => entry.userId))) startSellerIngestDrain(userId);
+    }).catch((err) => console.error("[worker] Could not recover durable ingest queue:", err));
     void restoreActiveSessions();
   });
 

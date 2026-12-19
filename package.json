@@ -39,6 +39,7 @@
   },
   "type": "module",
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
@@ -46,6 +47,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.3",
+    "pg": "^8.23.1",
     "typescript": "^6.0.3"
   },
   "description": "Review WhatsApp orders and track missing delivery details.",

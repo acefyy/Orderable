@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { isConfirmedDisconnect } from "@/lib/whatsapp/disconnect";
 import type { WhatsAppConnectionStatus } from "@/lib/types";
 
 export type WorkerSessionSnapshot = {
@@ -88,11 +89,15 @@ export async function startWorkerConnection(
 
 export async function disconnectWorkerSession(
   userId: string,
+  options: { purgePending?: boolean } = {},
 ): Promise<{ ok: true } | { ok: false; reachable: boolean; error: string }> {
-  const result = await callWorker<{ ok: boolean }>(
+  const result = await callWorker<unknown>(
     `/sessions/${encodeURIComponent(userId)}/disconnect`,
-    { method: "POST", timeoutMs: 10_000 },
+    { method: "POST", body: { purgePending: options.purgePending === true }, timeoutMs: 70_000 },
   );
   if (!result.ok) return result;
+  if (!isConfirmedDisconnect(result.data, userId, options.purgePending)) {
+    return { ok: false, reachable: true, error: "Worker did not confirm the requested WhatsApp cleanup." };
+  }
   return { ok: true };
 }

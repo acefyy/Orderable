@@ -8,6 +8,8 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().min(1).optional(),
   GROQ_MODEL: z.string().min(1).default("openai/gpt-oss-120b"),
   GROQ_EXTRACTION_INSTRUCTIONS: z.string().min(1).optional(),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().min(1).optional(),
   WORKER_INTERNAL_SECRET: z.string().min(32).optional(),
   WORKER_URL: z.string().url().default("http://127.0.0.1:4001"),
   WORKER_HOST: z.string().min(1).default("127.0.0.1"),

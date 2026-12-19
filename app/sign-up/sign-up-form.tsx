@@ -30,7 +30,7 @@ export function SignUpForm() {
         router.push("/");
         router.refresh();
       } else if (response.status === 503) {
-        router.replace("/setup");
+        setError("Workspace creation is temporarily unavailable. Please try again shortly.");
       } else {
         const body = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
         setError(

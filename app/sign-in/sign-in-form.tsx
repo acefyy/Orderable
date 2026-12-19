@@ -29,7 +29,7 @@ export function SignInForm() {
         router.push("/");
         router.refresh();
       } else if (response.status === 503) {
-        router.replace("/setup");
+        setError("Sign-in is temporarily unavailable. Please try again shortly.");
       } else {
         const body = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
         setError(body.message || body.error || "Invalid email or password. Please try again.");
@@ -66,6 +66,11 @@ export function SignInForm() {
             onChange={setPassword}
             isRequired
           />
+          <div className="-mt-2 text-end">
+            <Link className="text-body-2-regular text-accent-600 underline" href="/forgot-password">
+              Forgot password?
+            </Link>
+          </div>
           <Button type="submit" trailingIcon={RiArrowRightLine} disabled={loading}>
             {loading ? "Signing in…" : "Sign in"}
           </Button>

@@ -11,7 +11,7 @@ export default async function HomePage() {
   const session = configured ? await getServerSession() : null;
 
   if (!session) {
-    return <LandingHero isConfigured={configured} />;
+    return <LandingHero />;
   }
 
   const data = await getDashboardData(session.user.id);

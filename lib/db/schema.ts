@@ -199,6 +199,7 @@ export const messages = pgTable(
   (table) => [
     uniqueIndex("messages_user_whatsapp_id_idx").on(table.userId, table.whatsappMessageId),
     index("messages_conversation_timestamp_idx").on(table.conversationId, table.timestamp),
+    index("messages_processing_status_idx").on(table.userId, table.processingStatus, table.timestamp),
   ],
 );
 
