@@ -55,7 +55,7 @@ async function callWorker<T>(
     const message =
       err instanceof Error && err.name === "AbortError"
         ? "WhatsApp worker request timed out."
-        : "WhatsApp worker is not reachable. Start it with `npm run worker` or `npm run dev:all`.";
+        : "WhatsApp worker is not reachable. Check that the PM2 worker process is running on WORKER_URL.";
     return { ok: false, reachable: false, error: message };
   } finally {
     clearTimeout(timeout);

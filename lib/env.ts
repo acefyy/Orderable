@@ -10,7 +10,9 @@ const envSchema = z.object({
   GROQ_EXTRACTION_INSTRUCTIONS: z.string().min(1).optional(),
   WORKER_INTERNAL_SECRET: z.string().min(32).optional(),
   WORKER_URL: z.string().url().default("http://127.0.0.1:4001"),
+  WORKER_HOST: z.string().min(1).default("127.0.0.1"),
   WORKER_PORT: z.coerce.number().int().positive().default(4001),
+  WEB_INTERNAL_URL: z.string().url().optional(),
   WHATSAPP_AUTH_DIR: z.string().min(1).default(".worker-auth"),
 });
 

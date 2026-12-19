@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import makeWASocket, {
@@ -17,8 +17,9 @@ import makeWASocket, {
 import { Boom } from "@hapi/boom";
 import QRCode from "qrcode";
 
-// Load .env.local / .env when running standalone via `npm run worker`
-for (const envFile of [".env.local", ".env"]) {
+// Load env files with the same precedence as Next.js in production.
+// Existing process env (e.g. PM2 `env`) is never overwritten.
+for (const envFile of [".env.production.local", ".env.local", ".env.production", ".env"]) {
   if (existsSync(envFile) && typeof process.loadEnvFile === "function") {
     try {
       process.loadEnvFile(envFile);
@@ -54,14 +55,23 @@ type ManagedSession = {
 };
 
 const WORKER_SECRET = process.env.WORKER_INTERNAL_SECRET?.trim() ?? "";
-// Railway injects PORT; fall back to WORKER_PORT for local multi-process runs.
-const WORKER_PORT = Number(process.env.PORT || process.env.WORKER_PORT || 4001);
+// Worker is localhost-only by default; Nginx fronts the web app.
+const WORKER_HOST = process.env.WORKER_HOST?.trim() || "127.0.0.1";
+// Prefer WORKER_PORT for the standalone worker; fall back to PORT for hosts
+// that inject it (e.g. Railway).
+const WORKER_PORT = Number(process.env.WORKER_PORT || process.env.PORT || 4001);
+// The worker talks to Next.js over loopback to avoid round-tripping through Nginx.
 const APP_URL = (
+  process.env.WEB_INTERNAL_URL ||
   process.env.BETTER_AUTH_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
   "http://127.0.0.1:3000"
 ).replace(/\/$/, "");
 const AUTH_BASE_DIR = path.resolve(process.env.WHATSAPP_AUTH_DIR || ".worker-auth");
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+const MAX_USER_ID_LENGTH = 128;
+
+let workerLockPath: string | null = null;
 
 const sessions = new Map<string, ManagedSession>();
 let cachedBaileysVersion: [number, number, number] | null = null;
@@ -674,6 +684,7 @@ async function disconnectUserSession(userId: string) {
 }
 
 function isAuthorized(req: http.IncomingMessage): boolean {
+  if (!WORKER_SECRET) return false;
   const header = req.headers.authorization ?? "";
   if (!header.startsWith("Bearer ")) return false;
   const token = header.slice("Bearer ".length).trim();
@@ -682,25 +693,145 @@ function isAuthorized(req: http.IncomingMessage): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+type JsonBodyResult =
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; status: number; error: string };
+
+function readJsonBody(req: http.IncomingMessage): Promise<JsonBodyResult> {
   return new Promise((resolve) => {
+    const contentLength = Number(req.headers["content-length"] ?? "");
+    if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BODY_BYTES) {
+      req.resume();
+      return resolve({ ok: false, status: 413, error: "Request body is too large" });
+    }
+
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    let totalBytes = 0;
+    let settled = false;
+
+    const finish = (result: JsonBodyResult) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    req.on("data", (chunk: Buffer | string) => {
+      if (settled) return;
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      totalBytes += buffer.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        req.resume();
+        finish({ ok: false, status: 413, error: "Request body is too large" });
+        return;
+      }
+      chunks.push(buffer);
+    });
     req.on("end", () => {
-      if (chunks.length === 0) return resolve({});
+      if (chunks.length === 0) return finish({ ok: true, data: {} });
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return finish({ ok: false, status: 400, error: "Request body must be a JSON object" });
+        }
+        finish({ ok: true, data: parsed as Record<string, unknown> });
       } catch {
-        resolve({});
+        finish({ ok: false, status: 400, error: "Invalid JSON body" });
       }
     });
-    req.on("error", () => resolve({}));
+    req.on("error", () => finish({ ok: false, status: 400, error: "Failed to read request body" }));
   });
 }
 
-function sendJson(res: http.ServerResponse, statusCode: number, data: unknown) {
-  res.writeHead(statusCode, { "content-type": "application/json" });
-  res.end(JSON.stringify(data));
+function sendJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  data: unknown,
+  options: { head?: boolean; headers?: Record<string, string> } = {},
+) {
+  const body = JSON.stringify(data);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-length": Buffer.byteLength(body),
+    ...options.headers,
+  });
+  res.end(options.head ? undefined : body);
+}
+
+async function isPidAlive(pid: number): Promise<boolean> {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM means the process exists but belongs to another user.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function acquireSingleInstanceLock(): Promise<boolean> {
+  const lockPath = path.join(AUTH_BASE_DIR, ".worker.lock");
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const handle = await open(lockPath, "wx");
+      try {
+        await handle.writeFile(String(process.pid));
+      } finally {
+        await handle.close();
+      }
+      workerLockPath = lockPath;
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+        console.error("[worker] Could not create single-instance lock:", err);
+        return false;
+      }
+
+      // Another process may have just created the file and not written its
+      // PID yet; give it a moment before deciding the lock is stale.
+      let raw = "";
+      for (let readAttempt = 0; readAttempt < 5; readAttempt += 1) {
+        raw = await readFile(lockPath, "utf8").catch(() => "");
+        if (raw.trim()) break;
+        await sleep(100);
+      }
+
+      const pid = Number(raw.trim());
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+        if (await isPidAlive(pid)) {
+          console.error(
+            `[worker] Another worker instance is already running (PID ${pid}). Refusing to start a second instance.`,
+          );
+          return false;
+        }
+        // Lock belongs to a dead process; clear it and retry.
+        await rm(lockPath, { force: true }).catch(() => {});
+        continue;
+      }
+
+      if (raw.trim()) {
+        // A malformed lock from another running instance: do not stomp it.
+        console.error("[worker] Existing .worker.lock is unreadable; refusing to start a second instance.");
+        return false;
+      }
+
+      await sleep(200);
+    }
+  }
+
+  console.error("[worker] Could not acquire single-instance lock.");
+  return false;
+}
+
+async function releaseSingleInstanceLock(): Promise<void> {
+  if (!workerLockPath) return;
+  const lockPath = workerLockPath;
+  workerLockPath = null;
+  const raw = await readFile(lockPath, "utf8").catch(() => "");
+  if (raw.trim() === String(process.pid)) {
+    await rm(lockPath, { force: true }).catch(() => {});
+  }
 }
 
 async function fetchActiveSessionUserIds(): Promise<string[] | null> {
@@ -763,6 +894,10 @@ async function restoreActiveSessions() {
   }
 }
 
+function isValidUserId(userId: string): boolean {
+  return userId.length > 0 && userId.length <= MAX_USER_ID_LENGTH && !userId.includes("/");
+}
+
 async function startServer() {
   if (!WORKER_SECRET || WORKER_SECRET.length < 32) {
     console.error(
@@ -771,17 +906,49 @@ async function startServer() {
     process.exitCode = 1;
     return;
   }
+  if (!Number.isInteger(WORKER_PORT) || WORKER_PORT <= 0 || WORKER_PORT > 65535) {
+    console.error(`[worker] Invalid WORKER_PORT: ${process.env.WORKER_PORT ?? process.env.PORT}`);
+    process.exitCode = 1;
+    return;
+  }
 
   await mkdir(AUTH_BASE_DIR, { recursive: true });
+  if (!(await acquireSingleInstanceLock())) {
+    process.exitCode = 1;
+    return;
+  }
 
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", `http://127.0.0.1:${WORKER_PORT}`);
+  const server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch((err) => {
+      console.error("[worker] Unhandled request error:", err);
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "Internal worker error" });
+      } else {
+        res.end();
+      }
+    });
+  });
 
-    if (req.method === "GET" && url.pathname === "/health") {
-      return sendJson(res, 200, {
-        ok: true,
-        activeSessions: Array.from(sessions.values()).filter((s) => s.status === "connected").length,
-      });
+  async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const head = req.method === "HEAD";
+
+    if (url.pathname === "/health") {
+      if (req.method !== "GET" && !head) {
+        return sendJson(res, 405, { error: "Method not allowed" }, { headers: { allow: "GET, HEAD" } });
+      }
+      const sessionList = Array.from(sessions.values());
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          activeSessions: sessionList.filter((s) => s.status === "connected").length,
+          trackedSessions: sessionList.length,
+          uptimeSeconds: Math.round(process.uptime()),
+        },
+        { head },
+      );
     }
 
     if (!isAuthorized(req)) {
@@ -793,11 +960,27 @@ async function startServer() {
       return sendJson(res, 404, { error: "Not found" });
     }
 
-    const userId = decodeURIComponent(match[1]);
+    let userId: string;
+    try {
+      userId = decodeURIComponent(match[1]);
+    } catch {
+      return sendJson(res, 400, { error: "Invalid user id" });
+    }
+    if (!isValidUserId(userId)) {
+      return sendJson(res, 400, { error: "Invalid user id" });
+    }
+
     const action = match[2];
+    const allowedMethods = action === "status" ? "GET, HEAD" : "POST";
+    if (
+      (action === "status" && req.method !== "GET" && !head) ||
+      (action !== "status" && req.method !== "POST")
+    ) {
+      return sendJson(res, 405, { error: "Method not allowed" }, { headers: { allow: allowedMethods } });
+    }
 
     try {
-      if (req.method === "GET" && action === "status") {
+      if (action === "status") {
         let session = sessions.get(userId);
         // After a worker restart, stored auth files still exist for previously
         // linked sellers. Resume the socket instead of reporting "disconnected",
@@ -808,37 +991,61 @@ async function startServer() {
           });
           session = sessions.get(userId);
         }
-        return sendJson(res, 200, snapshotSession(session ?? getOrInitManagedSession(userId)));
+        return sendJson(res, 200, snapshotSession(session ?? getOrInitManagedSession(userId)), {
+          head,
+        });
       }
 
-      if (req.method === "POST" && action === "connect") {
+      if (action === "connect") {
         const body = await readJsonBody(req);
-        const phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber : undefined;
+        if (!body.ok) {
+          return sendJson(res, body.status, { error: body.error });
+        }
+        const rawPhone = body.data.phoneNumber;
+        if (rawPhone !== undefined && typeof rawPhone !== "string") {
+          return sendJson(res, 400, { error: "phoneNumber must be a string" });
+        }
+        const phoneNumber = rawPhone?.trim() || undefined;
+        if (phoneNumber && phoneNumber.replace(/\D/g, "").length < 8) {
+          return sendJson(res, 400, { error: "Enter a valid WhatsApp phone number with country code." });
+        }
         const snapshot = await connectUserSession(userId, { phoneNumber });
         return sendJson(res, 200, snapshot);
       }
 
-      if (req.method === "POST" && action === "disconnect") {
-        const snapshot = await disconnectUserSession(userId);
-        return sendJson(res, 200, { ok: true, session: snapshot });
-      }
-
-      return sendJson(res, 405, { error: "Method not allowed" });
+      const snapshot = await disconnectUserSession(userId);
+      return sendJson(res, 200, { ok: true, session: snapshot });
     } catch (err) {
       console.error(`[worker] Error handling ${action} for ${userId}:`, err);
       return sendJson(res, 500, {
         error: err instanceof Error ? err.message : "Worker session operation failed",
       });
     }
+  }
+
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(
+        `[worker] Port ${WORKER_PORT} is already in use. Is another worker instance running (check PM2)?`,
+      );
+    } else {
+      console.error("[worker] HTTP server error:", err);
+    }
+    void releaseSingleInstanceLock().finally(() => process.exit(1));
   });
 
-  server.listen(WORKER_PORT, () => {
-    console.log(`[worker] Orderable WhatsApp worker listening on port ${WORKER_PORT} (web: ${APP_URL})`);
+  server.listen(WORKER_PORT, WORKER_HOST, () => {
+    console.log(
+      `[worker] Orderable WhatsApp worker listening on http://${WORKER_HOST}:${WORKER_PORT} (web: ${APP_URL})`,
+    );
     void restoreActiveSessions();
   });
 
-  const shutdown = () => {
-    console.log("[worker] Shutting down WhatsApp worker...");
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[worker] Shutting down WhatsApp worker (${signal})...`);
     for (const session of sessions.values()) {
       if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
       try {
@@ -847,11 +1054,20 @@ async function startServer() {
         // Ignore close errors during shutdown.
       }
     }
-    server.close(() => process.exit(0));
+
+    const forceExit = setTimeout(() => {
+      console.error("[worker] Forced shutdown after timeout.");
+      process.exit(1);
+    }, 10_000);
+    forceExit.unref();
+
+    server.close(() => {
+      void releaseSingleInstanceLock().finally(() => process.exit(0));
+    });
   };
 
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("unhandledRejection", (reason) => {
     console.error("[worker] Unhandled promise rejection:", reason);
   });
