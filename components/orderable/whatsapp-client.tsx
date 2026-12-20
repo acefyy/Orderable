@@ -350,7 +350,7 @@ export function WhatsappClient({
 
       <section className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
         <p className="text-body-2-regular text-text-secondary">
-          Monitoring stores supported messages in your workspace and sends monitored text and recent monitored conversation context to Groq for extraction. Muted messages are not used for AI extraction. Unsupported media is not uploaded; only a manual-review notice is saved. You stay in control of replies. <Link href="/privacy" className="text-accent-600 underline">Data handling details</Link>
+          Monitoring stores supported messages in your workspace and sends monitored text and recent monitored conversation context to Groq for extraction. Muted messages are not used for AI extraction. Unsupported media is not uploaded; only a manual-review notice is saved. You stay in control of replies. <Link href="/privacy" className="text-status-blue-text underline">Data handling details</Link>
         </p>
       </section>
 
@@ -371,7 +371,7 @@ export function WhatsappClient({
           <section className="flex max-w-2xl flex-col gap-5 rounded-3xl border border-border-button-default bg-background-primary-default p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3.5">
-                <span className="grid size-11 shrink-0 place-items-center rounded-2lg bg-accent-50 text-accent-600">
+                <span className="grid size-11 shrink-0 place-items-center rounded-2lg bg-status-blue-background text-status-blue-text">
                   <RiWhatsappLine className="size-6" aria-hidden />
                 </span>
                 <div>
@@ -651,7 +651,7 @@ export function WhatsappClient({
                 className={cx(
                   "cursor-pointer rounded-2lg border p-3 text-start transition-colors",
                   selectedSample === item.key
-                    ? "border-accent-500 bg-accent-50"
+                    ? "border-accent-500 bg-pill-tab-blue-selected-background"
                     : "border-border-button-default hover:bg-background-secondary-hover",
                 )}
               >
@@ -802,7 +802,7 @@ export function WhatsappClient({
                 {savedOrderId && (
                   <Link
                     href="/orders"
-                    className="inline-flex items-center gap-1 text-caption-1-semibold text-accent-600 underline"
+                    className="inline-flex items-center gap-1 text-caption-1-semibold text-status-blue-text underline"
                   >
                     Open in Orders
                     <RiArrowRightLine className="size-3.5" aria-hidden />

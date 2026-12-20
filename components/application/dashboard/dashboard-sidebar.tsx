@@ -1137,7 +1137,6 @@ function SidebarBody({
   tabs,
   teamMenuLinks,
   teamMenuSelected,
-  supportHref,
   onSubItemSelect,
 }: DashboardSidebarProps) {
   const localize = useTemplateCopy();

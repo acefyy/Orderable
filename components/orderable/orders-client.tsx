@@ -63,6 +63,12 @@ export function OrdersClient({
       if (response.ok) {
         const body = (await response.json()) as { orders: Order[] };
         setOrders(body.orders);
+        setSelected((current) =>
+          current ? (body.orders.find((o) => o.id === current.id) ?? null) : null,
+        );
+        setChatOrder((current) =>
+          current ? (body.orders.find((o) => o.id === current.id) ?? null) : null,
+        );
       }
     } finally {
       if (!silent) setRefreshing(false);
@@ -79,22 +85,35 @@ export function OrdersClient({
 
   const handleOrderUpdated = (updated: Order) => {
     setOrders((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-    setSelected(updated);
+    setSelected((current) => (current?.id === updated.id ? updated : current));
+    setChatOrder((current) => (current?.id === updated.id ? updated : current));
   };
 
   const handleOrderDeleted = (orderId: string) => {
     setOrders((current) => current.filter((item) => item.id !== orderId));
-    setSelected(null);
+    setSelected((current) => (current?.id === orderId ? null : current));
+    setChatOrder((current) => (current?.id === orderId ? null : current));
   };
 
   const handleBulkUpdate = async (orderIds: string[], status: OrderStatus, rejectionReason?: string) => {
+    const idSet = new Set(orderIds);
     if (isDemo) {
-      const idSet = new Set(orderIds);
-      setOrders((current) =>
-        current.map((item) =>
-          idSet.has(item.id) ? { ...item, status, rejectionReason: rejectionReason ?? item.rejectionReason } : item,
-        ),
-      );
+      const now = new Date().toISOString();
+      const applyBulk = (item: Order): Order =>
+        idSet.has(item.id)
+          ? {
+              ...item,
+              status,
+              confirmedAt: status === "confirmed" ? (item.confirmedAt ?? now) : null,
+              rejectedAt: status === "rejected" ? (item.rejectedAt ?? now) : null,
+              rejectionReason: status === "rejected" ? (rejectionReason ?? item.rejectionReason) : null,
+              missingInformation: status === "confirmed" ? [] : item.missingInformation,
+              updatedAt: now,
+            }
+          : item;
+      setOrders((current) => current.map(applyBulk));
+      setSelected((current) => (current && idSet.has(current.id) ? applyBulk(current) : current));
+      setChatOrder((current) => (current && idSet.has(current.id) ? applyBulk(current) : current));
       toast.success(`Updated ${orderIds.length} ${orderIds.length === 1 ? "order" : "orders"} (demo)`);
       return;
     }
@@ -118,6 +137,10 @@ export function OrdersClient({
 
   const handleCreateOrder = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!customerName.trim() || !customerPhone.trim() || !itemName.trim()) {
+      setCreateError("Please fill in customer name, phone, and at least one item.");
+      return;
+    }
     if (isDemo) {
       const qty = Math.max(1, Number.parseInt(quantity, 10) || 1);
       const now = new Date().toISOString();
@@ -251,7 +274,13 @@ export function OrdersClient({
               Export CSV
             </ButtonLink>
           )}
-          <Button leadingIcon={RiAddLine} onClick={() => setCreateOpen(true)}>
+          <Button
+            leadingIcon={RiAddLine}
+            onClick={() => {
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+          >
             Add order
           </Button>
         </div>
@@ -307,7 +336,14 @@ export function OrdersClient({
         </Drawer>
       )}
 
-      <Modal isOpen={createOpen} onOpenChange={setCreateOpen} size="md">
+      <Modal
+        isOpen={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) setCreateError(null);
+        }}
+        size="md"
+      >
         <form onSubmit={handleCreateOrder}>
           <ModalHeader
             title="Add manual order"

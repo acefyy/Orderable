@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   RiCheckLine,
@@ -133,7 +132,6 @@ export function OverviewClient({
   const [refreshing, setRefreshing] = useState(false);
   const [focusScope, setFocusScope] = useState<FocusScope>("all");
   const [minConfidence, setMinConfidence] = useState(0);
-  const router = useRouter();
 
   const firstName = sellerName.trim().split(/\s+/)[0] || "there";
 
@@ -211,17 +209,46 @@ export function OverviewClient({
     [data.analytics.paymentMethods],
   );
 
+  const computeStats = useCallback((orderList: Order[]) => ({
+    total: orderList.length,
+    pending: orderList.filter((o) => o.status === "pending").length,
+    needsInformation: orderList.filter((o) => o.status === "needs_information").length,
+    confirmed: orderList.filter((o) => o.status === "confirmed").length,
+    rejected: orderList.filter((o) => o.status === "rejected").length,
+  }), []);
+
   const handleOrderUpdated = (updated: Order) => {
     setSelectedOrder(updated);
+    if (isDemo) {
+      setData((current) => {
+        const nextOrders = current.orders.map((item) => (item.id === updated.id ? updated : item));
+        return {
+          ...current,
+          orders: nextOrders,
+          stats: computeStats(nextOrders),
+        };
+      });
+      return;
+    }
     void refreshDashboard();
   };
 
-  const handleOrderDeleted = () => {
+  const handleOrderDeleted = (orderId: string) => {
     setSelectedOrder(null);
+    if (isDemo) {
+      setData((current) => {
+        const nextOrders = current.orders.filter((item) => item.id !== orderId);
+        return {
+          ...current,
+          orders: nextOrders,
+          stats: computeStats(nextOrders),
+        };
+      });
+      return;
+    }
     void refreshDashboard();
   };
 
-  const wa = data.whatsapp;
   const statusRows: Array<{ status: OrderStatus; label: string; count: number }> = [
     { status: "pending", label: "Pending review", count: data.stats.pending },
     { status: "needs_information", label: "Needs information", count: data.stats.needsInformation },
@@ -506,9 +533,22 @@ export function OverviewClient({
                   : "Reset the focus controls or lower the confidence threshold to see more orders."}
               </p>
               {data.orders.length === 0 ? (
-                <ButtonLink href="/whatsapp" size="small" variant="secondary" className="mt-4">
-                  Go to WhatsApp setup
-                </ButtonLink>
+                isDemo ? (
+                  <ButtonLink href="/demo/orders" size="small" variant="secondary" className="mt-4">
+                    Go to orders
+                  </ButtonLink>
+                ) : (
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    className="mt-4"
+                    onClick={() =>
+                      window.dispatchEvent(new CustomEvent("orderable:open-settings", { detail: "whatsapp" }))
+                    }
+                  >
+                    Go to WhatsApp setup
+                  </Button>
+                )
               ) : (
                 <Button
                   size="small"
@@ -580,6 +620,7 @@ export function OverviewClient({
           <OrderDetail
             key={selectedOrder.id}
             order={selectedOrder}
+            isDemo={isDemo}
             onClose={() => setSelectedOrder(null)}
             onOrderUpdated={handleOrderUpdated}
             onOrderDeleted={handleOrderDeleted}

@@ -135,12 +135,16 @@ export function OrdersChatThreads({
 
   const copySuggestedReply = async (order: Order) => {
     if (!order.suggestedReply) return;
-    await navigator.clipboard.writeText(order.suggestedReply);
-    setCopiedOrderId(order.id);
-    toast.success("Suggested reply copied");
-    window.setTimeout(() => {
-      setCopiedOrderId((current) => (current === order.id ? null : current));
-    }, 1800);
+    try {
+      await navigator.clipboard.writeText(order.suggestedReply);
+      setCopiedOrderId(order.id);
+      toast.success("Suggested reply copied");
+      window.setTimeout(() => {
+        setCopiedOrderId((current) => (current === order.id ? null : current));
+      }, 1800);
+    } catch {
+      toast.error("Could not copy suggested reply");
+    }
   };
 
   const openThread = (orderId: string) => {

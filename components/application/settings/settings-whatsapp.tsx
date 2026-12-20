@@ -155,9 +155,13 @@ export function SettingsWhatsApp() {
 
   const copyPairingCode = async () => {
     if (!session?.pairingCode) return;
-    await navigator.clipboard.writeText(session.pairingCode);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    try {
+      await navigator.clipboard.writeText(session.pairingCode);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setError("Could not copy pairing code.");
+    }
   };
 
   const connected = session?.connectionStatus === "connected";
@@ -166,7 +170,7 @@ export function SettingsWhatsApp() {
     <div className="flex w-full flex-col gap-6">
       <SettingsCard className="gap-4 p-4">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-50 text-accent-600">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-status-blue-background text-status-blue-text">
             <RiWhatsappLine className="size-5" aria-hidden />
           </span>
           <div>

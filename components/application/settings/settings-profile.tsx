@@ -79,7 +79,7 @@ export function SettingsProfile({ onSaved }: { onSaved?: () => void } = {}) {
     <div className="flex w-full flex-col gap-6">
       <SettingsCard className="gap-4 p-4">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-50 text-accent-600">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-status-blue-background text-status-blue-text">
             <RiWhatsappLine className="size-5" aria-hidden />
           </span>
           <div>

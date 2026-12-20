@@ -9,10 +9,10 @@ export default function PrivacyPage() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 px-5 py-10 text-text-primary sm:px-8">
       <header className="flex items-center justify-between gap-4">
-        <Link href="/" className="text-body-medium text-accent-600 hover:underline">
+        <Link href="/" className="text-body-medium text-status-blue-text hover:underline">
           Orderable
         </Link>
-        <Link href="/setup" className="text-body-2-medium text-accent-600 hover:underline">
+        <Link href="/setup" className="text-body-2-medium text-status-blue-text hover:underline">
           Connect WhatsApp
         </Link>
       </header>

@@ -66,10 +66,14 @@ export function OrderChatDrawer({
 
   const copySuggestion = async () => {
     if (!order.suggestedReply) return;
-    await navigator.clipboard.writeText(order.suggestedReply);
-    setCopied(true);
-    toast.success("Suggested reply copied");
-    window.setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(order.suggestedReply);
+      setCopied(true);
+      toast.success("Suggested reply copied");
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy suggested reply");
+    }
   };
 
   return (

@@ -197,7 +197,8 @@ export function DataTable({
   const headers = table.getHeaderGroups()[0].headers;
   const rows = table.getRowModel().rows;
   const totalPages = table.getPageCount();
-  const selectedIds = Object.keys(rowSelection).filter((id) => rowSelection[id]);
+  const orderIdSet = useMemo(() => new Set(orders.map((order) => order.id)), [orders]);
+  const selectedIds = Object.keys(rowSelection).filter((id) => rowSelection[id] && orderIdSet.has(id));
   const statusCounts = useMemo(
     () =>
       statusFilters.reduce<Record<StatusFilter, number>>(
@@ -269,8 +270,8 @@ export function DataTable({
         </div>
 
         {selectedIds.length > 0 && onBulkUpdate && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-accent-50 px-4 py-3 sm:px-5">
-            <p className="text-body-2-medium text-accent-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-status-blue-background px-4 py-3 sm:px-5">
+            <p className="text-body-2-medium text-status-blue-text">
               {selectedIds.length} {selectedIds.length === 1 ? "order" : "orders"} selected
             </p>
             <div className="flex flex-wrap items-center gap-2">

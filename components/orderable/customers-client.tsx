@@ -76,7 +76,11 @@ export function CustomersClient({ initialOrders }: { initialOrders: Order[] }) {
     );
 
     for (const order of sortedOrders) {
-      const key = order.customerPhone.trim() || order.customerName.trim().toLowerCase();
+      const phoneDigits = order.customerPhone.replace(/\D/g, "");
+      const key =
+        phoneDigits.length >= 8
+          ? `phone:${phoneDigits}`
+          : order.customerPhone.trim() || order.customerName.trim().toLowerCase();
       const existing = map.get(key);
       if (!existing) {
         map.set(key, {

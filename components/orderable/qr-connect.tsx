@@ -126,18 +126,24 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
         className="w-full rounded-2xl border border-border-button-default bg-background-secondary-default p-5 sm:p-7"
       >
         <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-stretch sm:gap-8">
-          <div className="flex size-44 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-white p-3 shadow-2xs sm:size-48">
+          <div
+            className={
+              session.qrCode
+                ? "flex size-44 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-white p-3 shadow-2xs sm:size-48"
+                : "flex size-44 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-background-primary-default p-3 shadow-2xs sm:size-48"
+            }
+          >
             {session.qrCode ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img src={session.qrCode} alt="WhatsApp pairing QR code" className="size-full rounded-md" />
             ) : (
               <div className="flex flex-col items-center gap-2.5 px-4 text-center">
                 {checkingConnection || workerReachable ? (
-                  <RiQrCodeLine className="size-8 text-neutral-400" aria-hidden />
+                  <RiQrCodeLine className="size-8 text-foreground-icon-tertiary" aria-hidden />
                 ) : (
                   <RiErrorWarningLine className="size-8 text-status-orange-text" aria-hidden />
                 )}
-                <span className="text-caption-1-medium text-neutral-600">
+                <span className="text-caption-1-medium text-text-secondary">
                   {checkingConnection || workerReachable ? "Preparing QR…" : "Not ready yet"}
                 </span>
               </div>
@@ -200,7 +206,7 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
   const panel = (
     <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-5 shadow-sm sm:p-6">
       <div className="flex items-start justify-between gap-4">
-        <div className="flex size-11 items-center justify-center rounded-2lg bg-accent-100 text-accent-700">
+        <div className="flex size-11 items-center justify-center rounded-2lg bg-status-blue-background text-status-blue-text">
           <RiWhatsappLine className="size-6" aria-hidden />
         </div>
         <WhatsAppStatusChip
@@ -251,7 +257,7 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
         <BrandLockup className="px-0" />
         <div className="grid flex-1 items-center gap-8 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] lg:gap-16">
           <section>
-            <p className="text-caption-1-medium uppercase tracking-wide text-accent-600">QR access</p>
+            <p className="text-caption-1-medium uppercase tracking-wide text-status-blue-text">QR access</p>
             <h1 className="mt-4 max-w-xl text-display-2-medium text-text-primary">Scan WhatsApp to open Orderable.</h1>
             <p className="mt-4 max-w-xl text-body-large-regular text-text-secondary">
               There is no email or password. Link the WhatsApp account your customers use and this browser will open its workspace automatically.

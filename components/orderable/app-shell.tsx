@@ -88,10 +88,10 @@ export function AppShell({
       {isDemo && (
         <div
           role="status"
-          className="w-full border-b border-accent-200 bg-accent-50 px-4 py-2.5 lg:px-6"
+          className="w-full border-b border-separator-border bg-status-blue-background px-4 py-2.5 lg:px-6"
         >
           <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4">
-            <p className="text-body-2-medium text-text-primary">
+            <p className="text-body-2-medium text-status-blue-text">
               You’re viewing a demo workspace with sample orders and products.
             </p>
             <ButtonLink href="/" variant="secondary" size="xs">

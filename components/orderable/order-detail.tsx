@@ -22,7 +22,6 @@ import { toast } from "@/components/base/toast/toast";
 import { DrawerBody, DrawerFooter, DrawerHeader } from "@/components/base/drawer/drawer";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
 import type { Order, OrderStatus, Product } from "@/lib/types";
-import { cx } from "@/utils/cx";
 
 const PAYMENT_OPTIONS = [
   { value: "COD", label: "COD" },
@@ -116,21 +115,38 @@ export function OrderDetail({
 
   const saveOrder = async (nextStatus?: OrderStatus, reasonOverride?: string | null) => {
     if (isDemo) {
+      const now = new Date().toISOString();
+      const effectiveStatus = nextStatus ?? order.status;
       const updatedOrder: Order = {
         ...order,
-        status: nextStatus ?? order.status,
+        status: effectiveStatus,
         customerName: customerName.trim() || order.customerName,
         customerPhone: customerPhone.trim() || order.customerPhone,
         deliveryAddress: address.trim() || null,
         paymentMethod: paymentMethod || null,
         summary: summary.trim() || order.summary,
-        missingInformation: nextStatus === "confirmed" ? [] : missingInformation,
-        rejectionReason: reasonOverride !== undefined ? reasonOverride : order.rejectionReason,
+        missingInformation: effectiveStatus === "confirmed" ? [] : missingInformation,
+        confirmedAt:
+          effectiveStatus === "confirmed"
+            ? (order.confirmedAt ?? now)
+            : effectiveStatus === "pending" || effectiveStatus === "needs_information" || effectiveStatus === "rejected"
+              ? null
+              : order.confirmedAt,
+        rejectedAt:
+          effectiveStatus === "rejected"
+            ? (order.rejectedAt ?? now)
+            : null,
+        rejectionReason:
+          effectiveStatus === "confirmed" || effectiveStatus === "pending" || effectiveStatus === "needs_information"
+            ? null
+            : reasonOverride !== undefined
+              ? reasonOverride
+              : order.rejectionReason,
         items: normalizedItems().map((item, idx) => ({
           id: items[idx]?.id ?? `demo-item-${idx}`,
           ...item,
         })),
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       };
       onOrderUpdated?.(updatedOrder);
       setRejecting(false);
@@ -245,10 +261,14 @@ export function OrderDetail({
 
   const copySuggestion = async () => {
     if (!order.suggestedReply) return;
-    await navigator.clipboard.writeText(order.suggestedReply);
-    setCopied(true);
-    toast.success("Suggested reply copied");
-    window.setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(order.suggestedReply);
+      setCopied(true);
+      toast.success("Suggested reply copied");
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy suggested reply");
+    }
   };
 
   const addItem = () => {
@@ -536,7 +556,7 @@ export function OrderDetail({
                     </p>
                   )}
                 </div>
-                <span className="rounded-full bg-accent-50 px-2 py-1 text-caption-1-semibold text-accent-700">
+                <span className="rounded-full bg-status-blue-background px-2 py-1 text-caption-1-semibold text-status-blue-text">
                   Seller sends manually
                 </span>
               </div>
