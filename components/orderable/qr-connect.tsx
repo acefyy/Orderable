@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RiErrorWarningLine, RiQrCodeLine, RiRefreshLine, RiShieldCheckLine, RiWhatsappLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
+import { StatusDot } from "@/components/base/badges/status-dot";
 import { BrandLockup } from "@/components/orderable/brand-lockup";
 import { WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
 import type { WhatsAppSessionInfo } from "@/lib/types";
@@ -102,8 +103,99 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
   }, [readStatus, session.connectionStatus]);
 
   const connected = session.connectionStatus === "connected";
+  const statusDotColor = connected
+    ? "green"
+    : workerReachable && (session.connectionStatus === "qr_ready" || session.connectionStatus === "connecting")
+      ? "indigo"
+      : "yellow";
+  const statusText = connected
+    ? "WhatsApp connected — opening workspace"
+    : !workerReachable
+      ? "WhatsApp worker offline"
+      : session.qrCode
+        ? "Ready to scan"
+        : "Preparing QR code";
+
+  if (embedded) {
+    return (
+      <section
+        aria-label="Link WhatsApp"
+        className="w-full rounded-2xl border border-border-button-default bg-background-secondary-default p-5 sm:p-7"
+      >
+        <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-stretch sm:gap-8">
+          <div className="flex size-44 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-white p-3 shadow-2xs sm:size-48">
+            {session.qrCode ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={session.qrCode} alt="WhatsApp pairing QR code" className="size-full rounded-md" />
+            ) : (
+              <div className="flex flex-col items-center gap-2.5 px-4 text-center">
+                {workerReachable ? (
+                  <RiQrCodeLine className="size-8 text-neutral-400" aria-hidden />
+                ) : (
+                  <RiErrorWarningLine className="size-8 text-status-orange-text" aria-hidden />
+                )}
+                <span className="text-caption-1-medium text-neutral-600">
+                  {workerReachable ? "Preparing QR…" : "Worker offline"}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-1 flex-col justify-between text-left">
+            <div>
+              <div className="flex items-center gap-2">
+                <StatusDot color={statusDotColor} />
+                <span className="text-body-medium text-text-primary">{statusText}</span>
+              </div>
+
+              <ol className="mt-4 space-y-2 text-body-2-regular text-text-secondary">
+                <li className="flex items-baseline gap-2.5">
+                  <span className="font-mono text-caption-1-medium tabular-nums text-text-tertiary">01</span>
+                  <span>Open WhatsApp on your phone</span>
+                </li>
+                <li className="flex items-baseline gap-2.5">
+                  <span className="font-mono text-caption-1-medium tabular-nums text-text-tertiary">02</span>
+                  <span>
+                    Go to <span className="font-medium text-text-primary">Linked devices</span> and tap{" "}
+                    <span className="font-medium text-text-primary">Link a device</span>
+                  </span>
+                </li>
+                <li className="flex items-baseline gap-2.5">
+                  <span className="font-mono text-caption-1-medium tabular-nums text-text-tertiary">03</span>
+                  <span>Point your camera at the QR code to open your inbox</span>
+                </li>
+              </ol>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-separator-border pt-4">
+              <Button
+                variant="secondary"
+                size="small"
+                leadingIcon={RiRefreshLine}
+                disabled={busy}
+                onClick={() => void start()}
+              >
+                {busy ? "Refreshing…" : "Refresh QR"}
+              </Button>
+              {!workerReachable && (
+                <span className="text-caption-1-regular text-text-tertiary">
+                  Start the WhatsApp worker to generate a code
+                </span>
+              )}
+              {error && (
+                <p className="w-full text-caption-1-regular text-text-error-primary" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const panel = (
-    <section className={embedded ? "" : "rounded-3xl border border-border-button-default bg-background-primary-default p-5 shadow-sm sm:p-6"}>
+    <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-5 shadow-sm sm:p-6">
       <div className="flex items-start justify-between gap-4">
         <div className="flex size-11 items-center justify-center rounded-2lg bg-accent-100 text-accent-700">
           <RiWhatsappLine className="size-6" aria-hidden />
@@ -123,7 +215,7 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
 
       {session.qrCode ? (
         <div className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-5 text-center">
-          <div className="rounded-2xl bg-foreground-full p-3 shadow-xs">
+          <div className="rounded-2xl bg-white p-3 shadow-xs">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={session.qrCode} alt="WhatsApp pairing QR code" className="size-56 rounded-lg" />
           </div>
@@ -144,8 +236,6 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
       </Button>
     </section>
   );
-
-  if (embedded) return panel;
 
   return (
     <main className="min-h-dvh bg-background-full px-4 py-6 sm:px-6 lg:px-8">
