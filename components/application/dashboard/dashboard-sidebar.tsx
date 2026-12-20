@@ -1073,7 +1073,7 @@ export interface DashboardSidebarProps {
   /** Removes the floating panel treatment for a sidebar revealed beneath mobile content. */
   flat?: boolean;
   className?: string;
-  logo?: ReactNode;
+  logo?: ReactNode | ((collapsed: boolean) => ReactNode);
   user?: SellerUser | null;
   onSignOut?: () => void;
   signingOut?: boolean;
@@ -1258,7 +1258,11 @@ function SidebarBody({
         className,
       )}
     >
-      {logo ? <div className="px-1.5 pb-1.5">{logo}</div> : null}
+      {logo ? (
+        <div className="px-1.5 pb-1.5">
+          {typeof logo === "function" ? logo(collapsed) : logo}
+        </div>
+      ) : null}
       {/* `overflow-y: auto` forces the x axis to clip too, and this box hugs
           its contents on every side — so the tab thumb's shadow, the selected
           item's 1px ring, the profile's hover pill (which outsets 6px) and
@@ -1556,18 +1560,19 @@ function SidebarBody({
           )}
         >
           {secondaryNav}
-          {/* Team card → opens the profile menu next to the sidebar */}
-          <div className="pt-3">
-            <DashboardTeamMenu
-              collapsed={collapsed}
-              className={flat ? "!bg-background-secondary-default" : undefined}
-              // The theme control lives in this menu, as its Appearance row: in
-              // the sidebar it cost a row of its own above Support.
-              showThemeToggle={showThemeToggle}
-              links={teamMenuLinks}
-              selected={teamMenuSelected}
-            />
-          </div>
+          {showsTeam && (
+            <div className="pt-3">
+              <DashboardTeamMenu
+                collapsed={collapsed}
+                className={flat ? "!bg-background-secondary-default" : undefined}
+                // The theme control lives in this menu, as its Appearance row: in
+                // the sidebar it cost a row of its own above Support.
+                showThemeToggle={showThemeToggle}
+                links={teamMenuLinks}
+                selected={teamMenuSelected}
+              />
+            </div>
+          )}
         </div>
         {showsTeam && (
           <div

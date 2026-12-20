@@ -227,7 +227,7 @@ function ServerRow({ server }: { server: McpServer }) {
           ) : (
             <div className="flex items-center gap-1">
               <p className="text-body-2-regular whitespace-nowrap text-text-secondary">Error</p>
-              <span className="text-body-2-regular text-text-tertiary">–</span>
+              <span className="text-body-2-regular text-text-tertiary">-</span>
               <InlineAction>Show Output</InlineAction>
             </div>
           )}

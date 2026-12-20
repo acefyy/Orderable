@@ -530,7 +530,7 @@ export function ProductsClient({
                 <div className="rounded-2lg bg-background-secondary-default p-3">
                   <p className="text-caption-1-regular text-text-tertiary">Revenue</p>
                   <p className="mt-1 text-title-3-semibold tabular-nums text-text-primary">
-                    {selectedProduct.price !== null ? formatCurrency(selectedProduct.revenue) : "—"}
+                    {selectedProduct.price !== null ? formatCurrency(selectedProduct.revenue) : "-"}
                   </p>
                 </div>
               </div>

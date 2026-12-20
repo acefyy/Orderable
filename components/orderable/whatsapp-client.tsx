@@ -202,7 +202,7 @@ export function WhatsappClient({
       };
       if (typeof body.workerReachable === "boolean") setWorkerReachable(body.workerReachable);
       if (!response.ok || !body.session || body.session.connectionStatus !== "disconnected") {
-        throw new Error(body.error ?? "The worker has not confirmed disconnection. Please retry.");
+        throw new Error(body.error ?? "Could not disconnect WhatsApp right now. Please try again.");
       }
       setSession(body.session);
       setConnectionError(null);
@@ -284,7 +284,7 @@ export function WhatsappClient({
         setSavedOrderId(body.orderId ?? null);
       }
     } catch {
-      setSimError("Network error while calling Groq extraction API.");
+      setSimError("Network error while testing the message. Please try again.");
     } finally {
       setProcessing(false);
     }
@@ -340,17 +340,9 @@ export function WhatsappClient({
         <div className="flex items-start gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
           <RiErrorWarningLine className="mt-0.5 size-5 shrink-0 text-status-orange-text" aria-hidden />
           <div className="min-w-0">
-            <p className="text-body-medium text-text-primary">WhatsApp worker is unavailable</p>
+            <p className="text-body-medium text-text-primary">WhatsApp is not connected right now</p>
             <p className="mt-1 text-body-2-regular text-text-secondary">
-              Start the Baileys worker with{" "}
-              <code className="rounded-md bg-background-primary-default px-1.5 py-0.5 font-mono text-caption-1-semibold text-text-primary">
-                npm run worker
-              </code>{" "}
-              or launch web + worker together with{" "}
-              <code className="rounded-md bg-background-primary-default px-1.5 py-0.5 font-mono text-caption-1-semibold text-text-primary">
-                npm run dev:all
-              </code>
-              .
+              The WhatsApp connection service is not responding. Try checking the status again in a moment.
             </p>
           </div>
         </div>
@@ -758,7 +750,7 @@ export function WhatsappClient({
                     Payment & address
                   </p>
                   <p className="mt-1 text-body-2-medium text-text-primary">
-                    {output.paymentMethod ?? "—"} · {output.deliveryAddress ?? "No address"}
+                    {output.paymentMethod ?? "-"} · {output.deliveryAddress ?? "No address"}
                   </p>
                 </div>
               </div>
@@ -804,8 +796,8 @@ export function WhatsappClient({
                 <p className="flex items-center gap-1.5 text-caption-1-regular text-text-tertiary">
                   <RiCheckLine className="size-3.5" aria-hidden />
                   {savedOrderId
-                    ? "Saved to PostgreSQL and added to your Orders inbox."
-                    : "Preview only — toggle 'Save detected order' to persist."}
+                    ? "Saved to your Orders inbox."
+                    : "Preview only. Turn on 'Save detected order' to save it."}
                 </p>
                 {savedOrderId && (
                   <Link

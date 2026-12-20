@@ -44,7 +44,7 @@ export function WhatsAppStatusChip({
   if (!workerReachable && status !== "connected") {
     return (
       <Chip variant="caption" color="orange">
-        Worker offline
+        Unavailable
       </Chip>
     );
   }

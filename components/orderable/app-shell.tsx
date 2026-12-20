@@ -79,7 +79,7 @@ export function AppShell({
     }
   };
 
-  const logo = <BrandLockup className="px-0" />;
+  const mobileLogo = <BrandLockup className="px-0" />;
 
   return (
     <div className="min-h-dvh bg-background-full">
@@ -99,17 +99,17 @@ export function AppShell({
         </div>
       )}
       <div className="mx-auto flex max-w-[1600px] gap-4 p-3 lg:gap-6 lg:p-6">
-        <aside className="sticky top-6 hidden h-[calc(100dvh-3rem)] w-[260px] shrink-0 self-start lg:flex">
+        <div className="sticky top-6 hidden h-[calc(100dvh-3rem)] shrink-0 self-start lg:flex">
           <DashboardSidebar
-            logo={logo}
+            logo={(collapsed) => <BrandLockup collapsed={collapsed} className="px-0" />}
             items={navItems}
             selected={selected}
             user={effectiveUser}
             onSignOut={handleSignOut}
             signingOut={signingOut}
-            className="h-full w-full"
+            className="h-full"
           />
-        </aside>
+        </div>
         <main className="min-w-0 flex-1">
           <div className="mb-4 flex items-center justify-end lg:hidden">
             <Button
@@ -123,7 +123,7 @@ export function AppShell({
               <DrawerHeader title="Navigation" />
               <DrawerBody className="p-0">
                 <DashboardSidebar
-                  logo={logo}
+                  logo={mobileLogo}
                   items={navItems}
                   selected={selected}
                   user={effectiveUser}

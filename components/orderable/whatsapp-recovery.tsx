@@ -70,7 +70,7 @@ export function WhatsAppRecovery() {
         <div>
           <h2 id="recovery-heading" className="text-title-2-medium text-text-primary">Message processing</h2>
           <p className="mt-1 max-w-2xl text-body-2-regular text-text-secondary">
-            Review messages awaiting extraction or needing attention. Voice notes, photos without captions and other unsupported media need manual review in WhatsApp; Orderable does not upload them to AI.
+            Review messages waiting to be read or needing attention. Voice notes, photos without captions, and other unsupported media need manual review in WhatsApp; Orderable does not upload them to AI.
           </p>
         </div>
         <Button size="small" variant="secondary" leadingIcon={RiRefreshLine} onClick={() => void refresh()}>Refresh issues</Button>
@@ -80,7 +80,7 @@ export function WhatsAppRecovery() {
       {loading ? (
         <p role="status" className="text-body-2-regular text-text-tertiary">Loading processing status…</p>
       ) : messages.length === 0 && !error ? (
-        <p className="text-body-2-regular text-text-secondary">No pending or failed messages recorded. Messages still queued on an offline worker will appear once delivered to this app.</p>
+        <p className="text-body-2-regular text-text-secondary">No pending or failed messages recorded. Any messages still waiting to be delivered will appear here once received.</p>
       ) : (
         <ul className="flex flex-col divide-y divide-separator-border">
           {messages.map((message) => (
@@ -89,11 +89,11 @@ export function WhatsAppRecovery() {
                 <p className="flex items-center gap-2 text-body-medium text-text-primary"><RiErrorWarningLine className="size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />{message.customerName || "WhatsApp customer"}</p>
                 <p className="mt-1 whitespace-pre-wrap break-words text-body-2-regular text-text-secondary" dir="auto">{message.content}</p>
                 <p className="mt-1 text-caption-1-regular text-text-tertiary">
-                  {new Date(message.timestamp).toLocaleString()} · {message.retryable ? message.processingStatus === "failed" ? "Extraction failed" : "Awaiting processing" : "Manual review required"}
+                  {new Date(message.timestamp).toLocaleString()} · {message.retryable ? message.processingStatus === "failed" ? "Could not read message" : "Waiting to be read" : "Manual review required"}
                 </p>
                 {message.processingError && <p className="mt-1 text-body-2-regular text-text-secondary">{message.processingError}</p>}
               </div>
-              {message.retryable && <Button size="small" variant="secondary" disabled={retryingId !== null} onClick={() => void retry(message.id)}>{retryingId === message.id ? "Queuing…" : "Retry extraction"}</Button>}
+              {message.retryable && <Button size="small" variant="secondary" disabled={retryingId !== null} onClick={() => void retry(message.id)}>{retryingId === message.id ? "Retrying…" : "Try again"}</Button>}
             </li>
           ))}
         </ul>

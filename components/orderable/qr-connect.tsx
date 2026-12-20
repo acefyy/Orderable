@@ -30,7 +30,7 @@ type QrConnectProps = {
 export function QrConnect({ embedded = false }: QrConnectProps) {
   const router = useRouter();
   const [session, setSession] = useState<WhatsAppSessionInfo>(EMPTY_SESSION);
-  const [workerReachable, setWorkerReachable] = useState(false);
+  const [workerReachable, setWorkerReachable] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,18 +103,21 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
   }, [readStatus, session.connectionStatus]);
 
   const connected = session.connectionStatus === "connected";
+  const checkingConnection = workerReachable === null || (busy && !workerReachable);
   const statusDotColor = connected
     ? "green"
-    : workerReachable && (session.connectionStatus === "qr_ready" || session.connectionStatus === "connecting")
+    : checkingConnection || (workerReachable && (session.connectionStatus === "qr_ready" || session.connectionStatus === "connecting"))
       ? "indigo"
       : "yellow";
   const statusText = connected
-    ? "WhatsApp connected — opening workspace"
-    : !workerReachable
-      ? "WhatsApp worker offline"
-      : session.qrCode
-        ? "Ready to scan"
-        : "Preparing QR code";
+    ? "WhatsApp connected. Opening workspace"
+    : checkingConnection
+      ? "Connecting to WhatsApp…"
+      : !workerReachable
+        ? "WhatsApp is not ready yet"
+        : session.qrCode
+          ? "Ready to scan"
+          : "Preparing QR code";
 
   if (embedded) {
     return (
@@ -129,13 +132,13 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
               <img src={session.qrCode} alt="WhatsApp pairing QR code" className="size-full rounded-md" />
             ) : (
               <div className="flex flex-col items-center gap-2.5 px-4 text-center">
-                {workerReachable ? (
+                {checkingConnection || workerReachable ? (
                   <RiQrCodeLine className="size-8 text-neutral-400" aria-hidden />
                 ) : (
                   <RiErrorWarningLine className="size-8 text-status-orange-text" aria-hidden />
                 )}
                 <span className="text-caption-1-medium text-neutral-600">
-                  {workerReachable ? "Preparing QR…" : "Worker offline"}
+                  {checkingConnection || workerReachable ? "Preparing QR…" : "Not ready yet"}
                 </span>
               </div>
             )}
@@ -177,9 +180,9 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
               >
                 {busy ? "Refreshing…" : "Refresh QR"}
               </Button>
-              {!workerReachable && (
+              {!checkingConnection && workerReachable === false && (
                 <span className="text-caption-1-regular text-text-tertiary">
-                  Start the WhatsApp worker to generate a code
+                  WhatsApp could not be reached. Please try refreshing in a moment.
                 </span>
               )}
               {error && (
@@ -200,7 +203,10 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
         <div className="flex size-11 items-center justify-center rounded-2lg bg-accent-100 text-accent-700">
           <RiWhatsappLine className="size-6" aria-hidden />
         </div>
-        <WhatsAppStatusChip status={session.connectionStatus} workerReachable={workerReachable} />
+        <WhatsAppStatusChip
+          status={session.connectionStatus}
+          workerReachable={checkingConnection ? true : Boolean(workerReachable)}
+        />
       </div>
       <h2 className="mt-6 text-title-1-medium text-text-primary">
         {connected ? "WhatsApp connected" : "Connect WhatsApp"}
@@ -208,9 +214,11 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
       <p className="mt-1 text-body-2-regular text-text-secondary">
         {connected
           ? "Opening your workspace…"
-          : workerReachable
-            ? "Scan the QR code below to continue."
-            : "Starting the WhatsApp worker…"}
+          : checkingConnection
+            ? "Checking WhatsApp connection…"
+            : workerReachable
+              ? "Scan the QR code below to continue."
+              : "WhatsApp is not ready right now. Try refreshing in a moment."}
       </p>
 
       {session.qrCode ? (
@@ -223,9 +231,9 @@ export function QrConnect({ embedded = false }: QrConnectProps) {
         </div>
       ) : (
         <div className="mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl bg-background-secondary-default px-4 py-12 text-center">
-          {workerReachable ? <RiQrCodeLine className="size-8 text-foreground-icon-secondary" aria-hidden /> : <RiErrorWarningLine className="size-8 text-status-orange-text" aria-hidden />}
+          {checkingConnection || workerReachable ? <RiQrCodeLine className="size-8 text-foreground-icon-secondary" aria-hidden /> : <RiErrorWarningLine className="size-8 text-status-orange-text" aria-hidden />}
           <p className="text-body-medium text-text-primary">
-            {workerReachable ? "Preparing your QR code…" : "Worker is unavailable"}
+            {checkingConnection || workerReachable ? "Preparing your QR code…" : "WhatsApp is not ready yet"}
           </p>
         </div>
       )}
