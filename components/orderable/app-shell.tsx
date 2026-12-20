@@ -7,6 +7,7 @@ import {
   RiBox3Line,
   RiChat3Line,
   RiDashboardLine,
+  RiFileList3Line,
   RiGroupLine,
   RiMenuLine,
 } from "@remixicon/react";
@@ -57,10 +58,11 @@ export function AppShell({
     {
       key: "orders",
       label: "Orders",
-      icon: RiChat3Line,
+      icon: RiFileList3Line,
       href: `${basePrefix}/orders`,
       badge: effectivePending > 0 ? String(effectivePending) : undefined,
     },
+    { key: "chats", label: "Chats", icon: RiChat3Line, href: `${basePrefix}/chats` },
     { key: "customers", label: "Customers", icon: RiGroupLine, href: `${basePrefix}/customers` },
     { key: "products", label: "Products", icon: RiBox3Line, href: `${basePrefix}/products` },
     { key: "returns", label: "Returns", icon: RiArrowGoBackLine, href: `${basePrefix}/returns` },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   RiCheckLine,
   RiFileCopyLine,
@@ -42,7 +43,8 @@ export function SettingsWhatsApp() {
   const [saved, setSaved] = useState(false);
 
   const { showSaved } = useSettingsModal();
-  const isDemo = typeof window !== "undefined" && window.location.pathname.startsWith("/demo");
+  const pathname = usePathname();
+  const isDemo = pathname?.startsWith("/demo") ?? false;
 
   const load = useCallback(async (silent = false) => {
     if (isDemo) {

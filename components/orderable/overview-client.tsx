@@ -177,25 +177,15 @@ export function OverviewClient({
         .slice(0, 5),
     [data.orders, focusScope, minConfidence],
   );
-  const ordersChartData = useMemo<OrdersPoint[]>(() => {
-    const countsByDate = new Map<string, number>();
-    for (const order of data.orders) {
-      const dateKey = new Date(order.receivedAt).toISOString().slice(0, 10);
-      countsByDate.set(dateKey, (countsByDate.get(dateKey) ?? 0) + 1);
-    }
-
-    return data.dailyActivity.map((point) => {
-      const currentDate = new Date(`${point.date}T00:00:00.000Z`);
-      const prevDate = new Date(currentDate);
-      prevDate.setUTCDate(prevDate.getUTCDate() - 7);
-      const prevKey = prevDate.toISOString().slice(0, 10);
-      return {
+  const ordersChartData = useMemo<OrdersPoint[]>(
+    () =>
+      data.dailyActivity.map((point) => ({
         label: point.label,
         current: point.count,
-        previous: countsByDate.get(prevKey) ?? 0,
-      };
-    });
-  }, [data.dailyActivity, data.orders]);
+        previous: point.previousCount ?? 0,
+      })),
+    [data.dailyActivity],
+  );
   const maxStatusCount = useMemo(
     () => Math.max(1, data.stats.pending, data.stats.needsInformation, data.stats.confirmed, data.stats.rejected),
     [data.stats],

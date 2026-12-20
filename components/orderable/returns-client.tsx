@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   RiAddLine,
   RiArrowGoBackLine,
@@ -72,6 +72,17 @@ const returnStatusFilters = [
 
 type ReturnStatusFilter = (typeof returnStatusFilters)[number]["id"];
 
+const returnReasonFilters = [
+  { id: "all", label: "All reasons" },
+  { id: "size_exchange", label: "Size exchange" },
+  { id: "damaged_item", label: "Damaged item" },
+  { id: "refused_cod", label: "Refused COD" },
+  { id: "wrong_item", label: "Wrong item" },
+  { id: "other", label: "Other" },
+] as const;
+
+type ReturnReasonFilter = (typeof returnReasonFilters)[number]["id"];
+
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-PK", {
     day: "numeric",
@@ -98,6 +109,7 @@ export function ReturnsClient({
   const [returns, setReturns] = useState<OrderReturn[]>(initialReturns);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ReturnStatusFilter>("all");
+  const [reasonFilter, setReasonFilter] = useState<ReturnReasonFilter>("all");
   const [sorting, setSorting] = useState<SortingState>([{ id: "createdAt", desc: true }]);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -105,6 +117,7 @@ export function ReturnsClient({
   const [deleteTarget, setDeleteTarget] = useState<OrderReturn | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyStatus, setBusyStatus] = useState<ReturnStatus | "save" | null>(null);
+  const updateInFlightRef = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   // Create form state
@@ -122,6 +135,7 @@ export function ReturnsClient({
   const [notes, setNotes] = useState("");
 
   // Drawer edit state
+  const [drawerProductId, setDrawerProductId] = useState<string>("none");
   const [drawerExchangeVariant, setDrawerExchangeVariant] = useState("");
   const [drawerRestock, setDrawerRestock] = useState(true);
   const [drawerRefund, setDrawerRefund] = useState("");
@@ -134,6 +148,7 @@ export function ReturnsClient({
 
   const openDrawer = (record: OrderReturn) => {
     setSelectedId(record.id);
+    setDrawerProductId(record.productId ?? "none");
     setDrawerExchangeVariant(record.exchangeVariant ?? "");
     setDrawerRestock(record.restockItem);
     setDrawerRefund(record.refundAmount !== null ? String(record.refundAmount) : "");
@@ -258,12 +273,13 @@ export function ReturnsClient({
     const normalized = query.trim().toLowerCase();
     return returns.filter((item) => {
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (reasonFilter !== "all" && item.reason !== reasonFilter) return false;
       if (!normalized) return true;
       return `${item.customerName} ${item.customerPhone} ${item.itemName} ${item.variant ?? ""} ${item.exchangeVariant ?? ""} ${item.notes ?? ""}`
         .toLowerCase()
         .includes(normalized);
     });
-  }, [returns, query, statusFilter]);
+  }, [returns, query, statusFilter, reasonFilter]);
 
   const columns = useMemo<ColumnDef<OrderReturn>[]>(
     () => [
@@ -466,12 +482,16 @@ export function ReturnsClient({
   };
 
   const handleUpdateReturn = async (nextStatus?: ReturnStatus) => {
-    if (!selectedReturn) return;
+    if (!selectedReturn || updateInFlightRef.current) return;
     const parsedRefund = drawerRefund.trim() ? Math.max(0, Number.parseInt(drawerRefund, 10) || 0) : null;
+    const nextProductId = drawerProductId === "none" ? null : drawerProductId;
     const payload = {
       status: nextStatus ?? selectedReturn.status,
-      exchangeVariant: drawerExchangeVariant.trim() || null,
-      restockItem: drawerRestock,
+      productId: nextProductId,
+      ...(selectedReturn.reason === "size_exchange"
+        ? { exchangeVariant: drawerExchangeVariant.trim() || null }
+        : {}),
+      restockItem: Boolean(nextProductId) && drawerRestock,
       refundAmount: parsedRefund,
       notes: drawerNotes.trim() || null,
     };
@@ -482,7 +502,7 @@ export function ReturnsClient({
         !selectedReturn.restockedAt &&
         (payload.status === "received" || payload.status === "resolved") &&
         payload.restockItem &&
-        Boolean(selectedReturn.productId);
+        Boolean(nextProductId);
       const updated: OrderReturn = {
         ...selectedReturn,
         ...payload,
@@ -494,6 +514,7 @@ export function ReturnsClient({
       return;
     }
 
+    updateInFlightRef.current = true;
     setBusyStatus(nextStatus ?? "save");
     try {
       const response = await fetch(`/api/returns/${encodeURIComponent(selectedReturn.id)}`, {
@@ -519,6 +540,7 @@ export function ReturnsClient({
     } catch {
       toast.error("Network error while updating return.");
     } finally {
+      updateInFlightRef.current = false;
       setBusyStatus(null);
     }
   };
@@ -577,6 +599,21 @@ export function ReturnsClient({
             </p>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <Select
+              aria-label="Filter returns by reason"
+              selectedKey={reasonFilter}
+              onSelectionChange={(key) => {
+                setReasonFilter(String(key) as ReturnReasonFilter);
+                resetPage();
+              }}
+              className="w-full sm:w-44"
+            >
+              {returnReasonFilters.map((filter) => (
+                <SelectItem key={filter.id} id={filter.id} textValue={filter.label}>
+                  {filter.label}
+                </SelectItem>
+              ))}
+            </Select>
             <Select
               aria-label="Filter returns by status"
               selectedKey={statusFilter}
@@ -647,7 +684,7 @@ export function ReturnsClient({
                   <p className="text-body-2-regular text-text-tertiary">
                     {returns.length === 0
                       ? "Log a size exchange, damaged item, or refused COD parcel to track it here."
-                      : "Try adjusting your search or status filter."}
+                      : "Try adjusting your search or filters."}
                   </p>
                 </div>
               )}
@@ -724,6 +761,25 @@ export function ReturnsClient({
                 placeholder="e.g. 2400"
               />
 
+              <Select
+                label="Linked catalog product"
+                selectedKey={drawerProductId}
+                onSelectionChange={(key) => setDrawerProductId(String(key))}
+                isDisabled={Boolean(selectedReturn.restockedAt)}
+                className="w-full"
+                triggerClassName="w-full justify-between"
+              >
+                <SelectItem id="none" textValue="No linked product">
+                  No linked product
+                </SelectItem>
+                {initialProducts.map((product) => (
+                  <SelectItem key={product.id} id={product.id} textValue={product.name}>
+                    {product.name}
+                    {product.stock !== null ? ` (${product.stock} in stock)` : ""}
+                  </SelectItem>
+                ))}
+              </Select>
+
               <div className="rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -731,15 +787,17 @@ export function ReturnsClient({
                     <p className="mt-0.5 text-caption-1-regular text-text-secondary">
                       {selectedReturn.restockedAt
                         ? `Restocked ${selectedReturn.quantity} unit(s) on ${formatDate(selectedReturn.restockedAt)}.`
-                        : selectedReturn.productId
-                          ? `When marked Received or Resolved, +${selectedReturn.quantity} will be added to product stock.`
-                          : "Link a catalog product to automatically update stock on receipt."}
+                        : drawerProductId === "none"
+                          ? "Link a catalog product above to automatically update stock on receipt."
+                          : drawerRestock
+                            ? `When marked Received or Resolved, +${selectedReturn.quantity} will be added to product stock.`
+                            : "Automatic restocking is off for this return."}
                     </p>
                   </div>
                   <Switch
                     aria-label="Add returned item back to stock"
-                    isSelected={drawerRestock}
-                    isDisabled={Boolean(selectedReturn.restockedAt)}
+                    isSelected={drawerProductId !== "none" && drawerRestock}
+                    isDisabled={Boolean(selectedReturn.restockedAt) || drawerProductId === "none"}
                     onChange={setDrawerRestock}
                   />
                 </div>

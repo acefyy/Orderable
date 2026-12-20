@@ -94,6 +94,7 @@ export type DailyActivityPoint = {
   date: string;
   label: string;
   count: number;
+  previousCount: number;
 };
 
 export type DashboardAnalytics = {

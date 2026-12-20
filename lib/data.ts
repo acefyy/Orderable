@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { isRetryableWhatsAppMessage } from "@/lib/orders/processing";
 import {
@@ -434,11 +434,14 @@ function buildSevenDayBuckets(orderDates: Date[]): DailyActivityPoint[] {
   const now = new Date();
   for (let offset = 6; offset >= 0; offset -= 1) {
     const day = new Date(now.getTime() - offset * 86_400_000);
+    const prevDay = new Date(now.getTime() - (offset + 7) * 86_400_000);
     const key = keyFormatter.format(day);
+    const prevKey = keyFormatter.format(prevDay);
     points.push({
       date: key,
       label: dayFormatter.format(day),
       count: counts.get(key) ?? 0,
+      previousCount: counts.get(prevKey) ?? 0,
     });
   }
   return points;
@@ -510,12 +513,12 @@ function buildDashboardAnalytics(
 export async function getDashboardData(userId: string): Promise<DashboardPayload> {
   const database = requireDb();
   await ensureProductsSchema();
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
+  const fifteenDaysAgo = new Date(Date.now() - 15 * 86_400_000);
 
   const [
     statusCounts,
     recentOrderRows,
-    lastWeekOrderDates,
+    twoWeekOrderDates,
     recentEventRows,
     itemRows,
     paymentRows,
@@ -536,7 +539,7 @@ export async function getDashboardData(userId: string): Promise<DashboardPayload
     database
       .select({ createdAt: orders.createdAt })
       .from(orders)
-      .where(and(eq(orders.userId, userId), gte(orders.createdAt, sevenDaysAgo))),
+      .where(and(eq(orders.userId, userId), gte(orders.createdAt, fifteenDaysAgo))),
     database
       .select()
       .from(orderEvents)
@@ -577,10 +580,13 @@ export async function getDashboardData(userId: string): Promise<DashboardPayload
     timestamp: event.createdAt.toISOString(),
   }));
 
+  const dailyActivity = buildSevenDayBuckets(twoWeekOrderDates.map((row) => row.createdAt));
+  const periodOrderCount = dailyActivity.reduce((sum, point) => sum + point.count, 0);
+
   return {
     stats,
-    dailyActivity: buildSevenDayBuckets(lastWeekOrderDates.map((row) => row.createdAt)),
-    analytics: buildDashboardAnalytics(lastWeekOrderDates.length, itemRows, paymentRows, confidenceRows),
+    dailyActivity,
+    analytics: buildDashboardAnalytics(periodOrderCount, itemRows, paymentRows, confidenceRows),
     orders: hydratedOrders,
     activities,
     whatsapp,
@@ -875,10 +881,20 @@ export async function bulkUpdateOrders(
     .set({
       status,
       updatedAt: now,
-      confirmedAt: status === "confirmed" ? now : null,
-      rejectedAt: status === "rejected" ? now : null,
-      rejectionReason: status === "rejected" ? rejectionReason?.trim() || null : null,
-      ...(status === "confirmed" ? { missingInformation: [] } : {}),
+      ...(status === "confirmed"
+        ? {
+            confirmedAt: sql`COALESCE(${orders.confirmedAt}, ${now})`,
+            rejectedAt: null,
+            rejectionReason: null,
+            missingInformation: [],
+          }
+        : status === "rejected"
+          ? {
+              confirmedAt: null,
+              rejectedAt: sql`COALESCE(${orders.rejectedAt}, ${now})`,
+              rejectionReason: rejectionReason?.trim() || null,
+            }
+          : {}),
     })
     .where(and(eq(orders.userId, userId), inArray(orders.id, validIds)));
 
@@ -1271,32 +1287,57 @@ export async function updateReturn(
   if (input.refundAmount !== undefined) values.refundAmount = input.refundAmount ?? null;
   if (input.notes !== undefined) values.notes = input.notes?.trim() || null;
   if (input.productId !== undefined) values.productId = input.productId?.trim() || null;
-  if (shouldRestockNow) values.restockedAt = now;
 
-  const [updated] = await database
-    .update(orderReturns)
-    .set(values)
-    .where(and(eq(orderReturns.userId, userId), eq(orderReturns.id, returnId)))
-    .returning();
-
-  if (!updated) return null;
-
-  if (shouldRestockNow && updated.productId) {
-    await database
-      .update(products)
-      .set({
-        stock: sql`${products.stock} + ${updated.quantity}`,
-        updatedAt: now,
-      })
+  // Claim the restock with a conditional update (restocked_at IS NULL) so two
+  // concurrent "Mark received/resolved" requests can never add stock twice.
+  let restocked = false;
+  if (shouldRestockNow) {
+    const claimed = await database
+      .update(orderReturns)
+      .set({ ...values, restockedAt: now })
       .where(
         and(
-          eq(products.userId, userId),
-          eq(products.id, updated.productId),
-          sql`${products.stock} IS NOT NULL`,
+          eq(orderReturns.userId, userId),
+          eq(orderReturns.id, returnId),
+          isNull(orderReturns.restockedAt),
         ),
-      );
+      )
+      .returning({ productId: orderReturns.productId, quantity: orderReturns.quantity });
+
+    const claim = claimed[0];
+    if (claim?.productId) {
+      restocked = true;
+      await database
+        .update(products)
+        .set({
+          stock: sql`${products.stock} + ${claim.quantity}`,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(products.userId, userId),
+            eq(products.id, claim.productId),
+            sql`${products.stock} IS NOT NULL`,
+          ),
+        );
+    } else if (claim) {
+      restocked = true;
+    }
   }
 
+  const [updated] = restocked
+    ? await database
+        .select()
+        .from(orderReturns)
+        .where(and(eq(orderReturns.userId, userId), eq(orderReturns.id, returnId)))
+        .limit(1)
+    : await database
+        .update(orderReturns)
+        .set(values)
+        .where(and(eq(orderReturns.userId, userId), eq(orderReturns.id, returnId)))
+        .returning();
+
+  if (!updated) return null;
   return serializeOrderReturn(updated);
 }
 

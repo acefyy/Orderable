@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   RiAddLine,
   RiBox3Line,
@@ -69,6 +69,7 @@ export function ProductsClient({
   isDemo?: boolean;
 }) {
   const [products, setProducts] = useState<ProductWithStats[]>(initialProducts);
+  const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>("all");
   const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
@@ -250,17 +251,54 @@ export function ProductsClient({
     [products, selectedId],
   );
 
+  const refreshData = useCallback(async () => {
+    if (isDemo) return;
+    try {
+      const [productsRes, ordersRes] = await Promise.all([
+        fetch("/api/products", { cache: "no-store" }),
+        fetch("/api/orders", { cache: "no-store" }),
+      ]);
+      if (productsRes.ok) {
+        const productsBody = (await productsRes.json()) as { products?: ProductWithStats[] };
+        if (productsBody.products) setProducts(productsBody.products);
+      }
+      if (ordersRes.ok) {
+        const ordersBody = (await ordersRes.json()) as { orders?: Order[] };
+        if (ordersBody.orders) setOrders(ordersBody.orders);
+      }
+    } catch {
+      // ignore transient poll failures
+    }
+  }, [isDemo]);
+
+  useEffect(() => {
+    if (isDemo) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshData();
+      }
+    }, 15_000);
+    const onFocus = () => {
+      void refreshData();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [isDemo, refreshData]);
+
   const selectedProductOrders = useMemo(() => {
     if (!selectedProduct) return [];
     const normalizedName = selectedProduct.name.trim().toLowerCase();
-    return initialOrders.filter((order) =>
+    return orders.filter((order) =>
       order.items.some(
         (item) =>
           (item.productId && item.productId === selectedProduct.id) ||
           item.itemName.trim().toLowerCase() === normalizedName,
       ),
     );
-  }, [initialOrders, selectedProduct]);
+  }, [orders, selectedProduct]);
 
   const totals = useMemo(() => {
     let activeCount = 0;
@@ -389,7 +427,7 @@ export function ProductsClient({
         return;
       }
 
-      const [recomputed] = computeProductsWithStats([body.product], initialOrders);
+      const [recomputed] = computeProductsWithStats([body.product], orders);
       if (editingProduct) {
         setProducts((current) =>
           current.map((item) => (item.id === editingProduct.id ? recomputed : item)),

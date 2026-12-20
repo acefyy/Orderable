@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   RiArrowLeftLine,
   RiChat3Line,
   RiCheckLine,
+  RiErrorWarningLine,
   RiExternalLinkLine,
   RiFileCopyLine,
   RiFileList3Line,
   RiMapPinLine,
+  RiRefreshLine,
   RiWallet3Line,
   RiWhatsappLine,
 } from "@remixicon/react";
@@ -16,15 +18,26 @@ import { Avatar } from "@/components/base/avatar/avatar";
 import { Counter } from "@/components/base/badges/counter";
 import { Chip } from "@/components/base/badges/chip";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
+import { Drawer } from "@/components/base/drawer/drawer";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { toast } from "@/components/base/toast/toast";
+import { OrderDetail } from "@/components/orderable/order-detail";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
+import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
 import type { StatusFilter } from "@/components/application/data-table/data-table";
-import type { Order } from "@/lib/types";
+import type { Order, Product } from "@/lib/types";
 import { cx } from "@/utils/cx";
 
 const AVATAR_COLORS = ["blue", "lime", "pink", "neutral"] as const;
+
+const STATUS_FILTERS: Array<{ id: StatusFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "pending", label: "Pending" },
+  { id: "needs_information", label: "Needs info" },
+  { id: "confirmed", label: "Confirmed" },
+  { id: "rejected", label: "Rejected" },
+];
 
 function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -52,16 +65,10 @@ function formatThreadTime(value: string): string {
     date.getDate() === now.getDate();
 
   if (sameDay) {
-    return new Intl.DateTimeFormat("en-PK", {
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date);
+    return new Intl.DateTimeFormat("en-PK", { hour: "numeric", minute: "2-digit" }).format(date);
   }
 
-  return new Intl.DateTimeFormat("en-PK", {
-    day: "numeric",
-    month: "short",
-  }).format(date);
+  return new Intl.DateTimeFormat("en-PK", { day: "numeric", month: "short" }).format(date);
 }
 
 function formatMessageTime(value: string): string {
@@ -80,21 +87,55 @@ function buildWhatsAppUrl(phone: string, text?: string | null): string | null {
   return `https://wa.me/${digits}${query}`;
 }
 
-export function OrdersChatThreads({
-  orders,
-  statusFilter,
-  onStatusFilterChange,
-  onReviewOrder,
+function lastActivity(order: Order): string {
+  return order.messages.at(-1)?.timestamp ?? order.receivedAt;
+}
+
+export function ChatsClient({
+  initialOrders,
+  initialProducts = [],
+  isDemo = false,
 }: {
-  orders: Order[];
-  statusFilter: StatusFilter;
-  onStatusFilterChange: (next: StatusFilter) => void;
-  onReviewOrder: (order: Order) => void;
+  initialOrders: Order[];
+  initialProducts?: Product[];
+  isDemo?: boolean;
 }) {
+  const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
+
+  const refreshOrders = useCallback(
+    async (silent = false) => {
+      if (isDemo) {
+        if (!silent) toast.success("Demo workspace", { description: "Sample chats are up to date." });
+        return;
+      }
+      if (!silent) setRefreshing(true);
+      try {
+        const response = await fetch("/api/orders", { cache: "no-store" });
+        if (response.ok) {
+          const body = (await response.json()) as { orders: Order[] };
+          setOrders(body.orders);
+        }
+      } finally {
+        if (!silent) setRefreshing(false);
+      }
+    },
+    [isDemo],
+  );
+
+  useEffect(() => {
+    if (isDemo) return;
+    const interval = window.setInterval(() => {
+      void refreshOrders(true);
+    }, 15_000);
+    return () => window.clearInterval(interval);
+  }, [isDemo, refreshOrders]);
 
   const filteredOrders = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -114,11 +155,7 @@ export function OrdersChatThreads({
           .toLowerCase();
         return haystack.includes(q);
       })
-      .sort((a, b) => {
-        const aLast = a.messages.at(-1)?.timestamp ?? a.receivedAt;
-        const bLast = b.messages.at(-1)?.timestamp ?? b.receivedAt;
-        return new Date(bLast).getTime() - new Date(aLast).getTime();
-      });
+      .sort((a, b) => new Date(lastActivity(b)).getTime() - new Date(lastActivity(a)).getTime());
   }, [orders, query, statusFilter]);
 
   const activeOrder = useMemo(() => {
@@ -132,6 +169,22 @@ export function OrdersChatThreads({
       (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
     );
   }, [activeOrder]);
+
+  const statusCounts = useMemo(
+    () => ({
+      all: orders.length,
+      pending: orders.filter((order) => order.status === "pending").length,
+      needs_information: orders.filter((order) => order.status === "needs_information").length,
+      confirmed: orders.filter((order) => order.status === "confirmed").length,
+      rejected: orders.filter((order) => order.status === "rejected").length,
+    }),
+    [orders],
+  );
+
+  const handleOrderUpdated = (updated: Order) => {
+    setOrders((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    setReviewOrder((current) => (current?.id === updated.id ? updated : current));
+  };
 
   const copySuggestedReply = async (order: Order) => {
     if (!order.suggestedReply) return;
@@ -158,29 +211,48 @@ export function OrdersChatThreads({
   const whatsappChatUrl = activeOrder ? buildWhatsAppUrl(activeOrder.customerPhone) : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6 pb-8">
+      <PageBreadcrumb current="Chats" />
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-title-1-medium text-text-primary">Chats</h1>
+          <p className="mt-1 max-w-xl text-body-regular text-text-secondary">
+            Every WhatsApp conversation behind your orders, in one inbox.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          leadingIcon={RiRefreshLine}
+          disabled={refreshing}
+          onClick={() => void refreshOrders()}
+        >
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </Button>
+      </header>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           aria-label="Filter chat threads by status"
           selectedKeys={[statusFilter]}
           onSelectionChange={(keys) => {
             const next = [...keys][0];
-            if (next) onStatusFilterChange(String(next) as StatusFilter);
+            if (next) setStatusFilter(String(next) as StatusFilter);
           }}
         >
-          <SegmentedControlItem id="all">All</SegmentedControlItem>
-          <SegmentedControlItem id="pending">Pending</SegmentedControlItem>
-          <SegmentedControlItem id="needs_information">Needs info</SegmentedControlItem>
-          <SegmentedControlItem id="confirmed">Confirmed</SegmentedControlItem>
-          <SegmentedControlItem id="rejected">Rejected</SegmentedControlItem>
+          {STATUS_FILTERS.map((filter) => (
+            <SegmentedControlItem key={filter.id} id={filter.id}>
+              <span className="inline-flex items-center gap-1.5">
+                {filter.label}
+                <Counter color={statusFilter === filter.id ? "primary" : "neutral"}>
+                  {statusCounts[filter.id]}
+                </Counter>
+              </span>
+            </SegmentedControlItem>
+          ))}
         </SegmentedControl>
-        <div className="flex items-center gap-2 text-caption-1-regular text-text-tertiary">
-          <span>Showing</span>
-          <Counter color="neutral">
-            {filteredOrders.length}
-          </Counter>
-          <span>{filteredOrders.length === 1 ? "chat" : "chats"}</span>
-        </div>
+        <p className="text-caption-1-regular text-text-tertiary">
+          {filteredOrders.length} {filteredOrders.length === 1 ? "conversation" : "conversations"}
+        </p>
       </div>
 
       <div className="grid min-h-[560px] overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-xs lg:h-[680px] lg:grid-cols-[340px_minmax(0,1fr)]">
@@ -217,13 +289,14 @@ export function OrdersChatThreads({
                   const isSelected = activeOrder?.id === order.id;
                   const latestMessage = order.messages.at(-1);
                   const preview = latestMessage?.content || order.summary;
-                  const timestamp = latestMessage?.timestamp ?? order.receivedAt;
+                  const timestamp = lastActivity(order);
 
                   return (
                     <li key={order.id}>
                       <button
                         type="button"
                         onClick={() => openThread(order.id)}
+                        aria-current={isSelected ? "true" : undefined}
                         className={cx(
                           "flex w-full cursor-pointer items-start gap-3 rounded-2xl p-3 text-start transition-colors",
                           isSelected
@@ -332,7 +405,7 @@ export function OrdersChatThreads({
                   <Button
                     size="small"
                     leadingIcon={RiFileList3Line}
-                    onClick={() => onReviewOrder(activeOrder)}
+                    onClick={() => setReviewOrder(activeOrder)}
                   >
                     Review order
                   </Button>
@@ -367,7 +440,8 @@ export function OrdersChatThreads({
                     </span>
                   )}
                   {activeOrder.missingInformation.length > 0 && (
-                    <span className="font-medium text-status-yellow-text">
+                    <span className="inline-flex items-center gap-1 text-caption-1-medium text-status-yellow-text">
+                      <RiErrorWarningLine className="size-3.5" aria-hidden />
                       Missing: {activeOrder.missingInformation.join(", ")}
                     </span>
                   )}
@@ -474,6 +548,28 @@ export function OrdersChatThreads({
           )}
         </section>
       </div>
+
+      {reviewOrder && (
+        <Drawer isOpen onOpenChange={(open) => !open && setReviewOrder(null)} placement="end" size="lg">
+          <OrderDetail
+            key={reviewOrder.id}
+            order={reviewOrder}
+            products={initialProducts.filter((product) => product.isActive)}
+            isDemo={isDemo}
+            onClose={() => setReviewOrder(null)}
+            onOrderUpdated={handleOrderUpdated}
+            onOrderDeleted={(orderId) => {
+              setOrders((current) => current.filter((item) => item.id !== orderId));
+              setReviewOrder(null);
+            }}
+            onOpenChat={(order) => {
+              setReviewOrder(null);
+              openThread(order.id);
+            }}
+          />
+        </Drawer>
+      )}
     </div>
   );
 }
+

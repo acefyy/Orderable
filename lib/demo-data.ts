@@ -108,13 +108,13 @@ export const DEMO_STATS = {
 };
 
 export const DEMO_WEEKLY_ORDERS = [
-  { label: "Fri", count: 5 },
-  { label: "Sat", count: 8 },
-  { label: "Sun", count: 4 },
-  { label: "Mon", count: 7 },
-  { label: "Tue", count: 6 },
-  { label: "Wed", count: 9 },
-  { label: "Thu", count: 5 },
+  { label: "Fri", count: 5, previousCount: 4 },
+  { label: "Sat", count: 8, previousCount: 6 },
+  { label: "Sun", count: 4, previousCount: 5 },
+  { label: "Mon", count: 7, previousCount: 4 },
+  { label: "Tue", count: 6, previousCount: 7 },
+  { label: "Wed", count: 9, previousCount: 6 },
+  { label: "Thu", count: 5, previousCount: 3 },
 ];
 
 export const DEMO_PRODUCTS: Product[] = [
@@ -183,6 +183,7 @@ export function getDemoDashboardData(): DashboardPayload {
       date: `2026-12-${12 + index}`,
       label: point.label,
       count: point.count,
+      previousCount: point.previousCount,
     })),
     analytics: {
       periodOrderCount: 44,

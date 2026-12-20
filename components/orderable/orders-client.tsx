@@ -1,18 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RiAddLine, RiChat3Line, RiDownloadLine, RiRefreshLine, RiTableLine } from "@remixicon/react";
+import { RiAddLine, RiDownloadLine, RiRefreshLine } from "@remixicon/react";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Drawer } from "@/components/base/drawer/drawer";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
-import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { toast } from "@/components/base/toast/toast";
 import { DataTable, type StatusFilter } from "@/components/application/data-table/data-table";
 import { OrderChatDrawer } from "@/components/orderable/order-chat-drawer";
 import { OrderDetail } from "@/components/orderable/order-detail";
-import { OrdersChatThreads } from "@/components/orderable/orders-chat-threads";
 import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
 import type { Order, OrderStatus, Product } from "@/lib/types";
 
@@ -28,10 +26,9 @@ export function OrdersClient({
   isDemo?: boolean;
 }) {
   const [orders, setOrders] = useState<Order[]>(initialOrders);
-  const [products] = useState<Product[]>(initialProducts);
+  const [products, setProducts] = useState<Product[]>(initialProducts);
   const [selected, setSelected] = useState<Order | null>(null);
   const [chatOrder, setChatOrder] = useState<Order | null>(null);
-  const [viewMode, setViewMode] = useState<"orders" | "chats">("orders");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -59,9 +56,12 @@ export function OrdersClient({
     }
     if (!silent) setRefreshing(true);
     try {
-      const response = await fetch("/api/orders", { cache: "no-store" });
-      if (response.ok) {
-        const body = (await response.json()) as { orders: Order[] };
+      const [ordersRes, productsRes] = await Promise.all([
+        fetch("/api/orders", { cache: "no-store" }),
+        fetch("/api/products", { cache: "no-store" }),
+      ]);
+      if (ordersRes.ok) {
+        const body = (await ordersRes.json()) as { orders: Order[] };
         setOrders(body.orders);
         setSelected((current) =>
           current ? (body.orders.find((o) => o.id === current.id) ?? null) : null,
@@ -69,6 +69,10 @@ export function OrdersClient({
         setChatOrder((current) =>
           current ? (body.orders.find((o) => o.id === current.id) ?? null) : null,
         );
+      }
+      if (productsRes.ok) {
+        const body = (await productsRes.json()) as { products?: Product[] };
+        if (body.products) setProducts(body.products);
       }
     } finally {
       if (!silent) setRefreshing(false);
@@ -240,27 +244,6 @@ export function OrdersClient({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            aria-label="Orders view mode"
-            selectedKeys={[viewMode]}
-            onSelectionChange={(keys) => {
-              const next = [...keys][0];
-              if (next) setViewMode(String(next) as "orders" | "chats");
-            }}
-          >
-            <SegmentedControlItem id="orders">
-              <span className="inline-flex items-center gap-1.5">
-                <RiTableLine className="size-4" aria-hidden />
-                Orders
-              </span>
-            </SegmentedControlItem>
-            <SegmentedControlItem id="chats">
-              <span className="inline-flex items-center gap-1.5">
-                <RiChat3Line className="size-4" aria-hidden />
-                Chats
-              </span>
-            </SegmentedControlItem>
-          </SegmentedControl>
           <Button
             variant="secondary"
             leadingIcon={RiRefreshLine}
@@ -286,24 +269,15 @@ export function OrdersClient({
         </div>
       </header>
 
-      {viewMode === "orders" ? (
-        <DataTable
-          orders={orders}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-          onReview={setSelected}
-          onOpenChat={setChatOrder}
-          onBulkUpdate={handleBulkUpdate}
-          bulkBusy={bulkBusy}
-        />
-      ) : (
-        <OrdersChatThreads
-          orders={orders}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-          onReviewOrder={setSelected}
-        />
-      )}
+      <DataTable
+        orders={orders}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        onReview={setSelected}
+        onOpenChat={setChatOrder}
+        onBulkUpdate={handleBulkUpdate}
+        bulkBusy={bulkBusy}
+      />
 
       {selected && (
         <Drawer isOpen onOpenChange={(open) => !open && setSelected(null)} placement="end" size="lg">
