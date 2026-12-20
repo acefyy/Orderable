@@ -10,6 +10,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmen
 import { Select, SelectItem } from "@/components/base/select/select";
 import { toast } from "@/components/base/toast/toast";
 import { DataTable, type StatusFilter } from "@/components/application/data-table/data-table";
+import { OrderChatDrawer } from "@/components/orderable/order-chat-drawer";
 import { OrderDetail } from "@/components/orderable/order-detail";
 import { OrdersChatThreads } from "@/components/orderable/orders-chat-threads";
 import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
@@ -29,6 +30,7 @@ export function OrdersClient({
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [products] = useState<Product[]>(initialProducts);
   const [selected, setSelected] = useState<Order | null>(null);
+  const [chatOrder, setChatOrder] = useState<Order | null>(null);
   const [viewMode, setViewMode] = useState<"orders" | "chats">("orders");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
@@ -261,6 +263,7 @@ export function OrdersClient({
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
           onReview={setSelected}
+          onOpenChat={setChatOrder}
           onBulkUpdate={handleBulkUpdate}
           bulkBusy={bulkBusy}
         />
@@ -283,6 +286,23 @@ export function OrdersClient({
             onClose={() => setSelected(null)}
             onOrderUpdated={handleOrderUpdated}
             onOrderDeleted={handleOrderDeleted}
+            onOpenChat={(order) => {
+              setSelected(null);
+              setChatOrder(order);
+            }}
+          />
+        </Drawer>
+      )}
+
+      {chatOrder && (
+        <Drawer isOpen onOpenChange={(open) => !open && setChatOrder(null)} placement="end" size="lg">
+          <OrderChatDrawer
+            key={chatOrder.id}
+            order={chatOrder}
+            onReviewOrder={(order) => {
+              setChatOrder(null);
+              setSelected(order);
+            }}
           />
         </Drawer>
       )}

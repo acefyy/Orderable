@@ -1,4 +1,4 @@
-import type { DashboardPayload, Order, Product, ProductWithStats } from "@/lib/types";
+import type { DashboardPayload, Order, OrderReturn, Product, ProductWithStats } from "@/lib/types";
 import { computeProductsWithStats } from "@/lib/products-stats";
 
 export type DemoView = "overview" | "orders" | "whatsapp";
@@ -247,3 +247,63 @@ export function getDemoDashboardData(): DashboardPayload {
     },
   };
 }
+
+export const DEMO_RETURNS: OrderReturn[] = [
+  {
+    id: "demo-ret-1",
+    orderId: "demo-ord-1046",
+    productId: "demo-prod-3",
+    customerName: "Mariam Ali",
+    customerPhone: "+92 333 640 2290",
+    itemName: "Ceramic serving bowl",
+    quantity: 1,
+    variant: "Cloud white",
+    exchangeVariant: null,
+    reason: "damaged_item",
+    status: "approved",
+    restockItem: false,
+    restockedAt: null,
+    refundAmount: 2400,
+    notes: "Rim chipped during courier transit. Do not return to sellable stock.",
+    createdAt: "2026-12-18T12:15:00.000Z",
+    updatedAt: "2026-12-18T12:30:00.000Z",
+  },
+  {
+    id: "demo-ret-2",
+    orderId: "demo-ord-1048",
+    productId: "demo-prod-1",
+    customerName: "Ayesha Khan",
+    customerPhone: "+92 300 123 4567",
+    itemName: "Linen kurta set",
+    quantity: 1,
+    variant: "Sand · Medium",
+    exchangeVariant: "Sand · Large",
+    reason: "size_exchange",
+    status: "requested",
+    restockItem: true,
+    restockedAt: null,
+    refundAmount: null,
+    notes: "Customer requested exchange from Medium to Large.",
+    createdAt: "2026-12-19T09:10:00.000Z",
+    updatedAt: "2026-12-19T09:10:00.000Z",
+  },
+  {
+    id: "demo-ret-3",
+    orderId: "demo-ord-1045",
+    productId: "demo-prod-4",
+    customerName: "Bilal Ahmed",
+    customerPhone: "+92 345 112 2334",
+    itemName: "Botanical candle",
+    quantity: 2,
+    variant: "Cedar & fig",
+    exchangeVariant: null,
+    reason: "refused_cod",
+    status: "received",
+    restockItem: true,
+    restockedAt: "2026-12-17T18:00:00.000Z",
+    refundAmount: null,
+    notes: "Courier returned unopened COD parcel. Added back to inventory.",
+    createdAt: "2026-12-16T15:20:00.000Z",
+    updatedAt: "2026-12-17T18:00:00.000Z",
+  },
+];

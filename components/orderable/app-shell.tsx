@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  RiArrowGoBackLine,
   RiBox3Line,
   RiChat3Line,
   RiDashboardLine,
@@ -62,6 +63,7 @@ export function AppShell({
     },
     { key: "customers", label: "Customers", icon: RiGroupLine, href: `${basePrefix}/customers` },
     { key: "products", label: "Products", icon: RiBox3Line, href: `${basePrefix}/products` },
+    { key: "returns", label: "Returns", icon: RiArrowGoBackLine, href: `${basePrefix}/returns` },
   ];
 
   const handleSignOut = async () => {

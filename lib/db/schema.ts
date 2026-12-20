@@ -37,6 +37,20 @@ export const connectionStatusEnum = pgEnum("connection_status", [
   "reconnecting",
   "error",
 ]);
+export const returnReasonEnum = pgEnum("return_reason", [
+  "size_exchange",
+  "damaged_item",
+  "refused_cod",
+  "wrong_item",
+  "other",
+]);
+export const returnStatusEnum = pgEnum("return_status", [
+  "requested",
+  "approved",
+  "received",
+  "resolved",
+  "rejected",
+]);
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -270,11 +284,43 @@ export const orderEvents = pgTable(
   (table) => [index("order_events_user_created_idx").on(table.userId, table.createdAt)],
 );
 
+export const orderReturns = pgTable(
+  "order_returns",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+    productId: text("product_id").references(() => products.id, { onDelete: "set null" }),
+    customerName: text("customer_name").notNull(),
+    customerPhone: text("customer_phone").notNull(),
+    itemName: text("item_name").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    variant: text("variant"),
+    exchangeVariant: text("exchange_variant"),
+    reason: returnReasonEnum("reason").notNull().default("size_exchange"),
+    status: returnStatusEnum("status").notNull().default("requested"),
+    restockItem: boolean("restock_item").notNull().default(true),
+    restockedAt: timestamp("restocked_at", { withTimezone: true }),
+    refundAmount: integer("refund_amount"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (table) => [
+    index("order_returns_user_status_idx").on(table.userId, table.status, table.createdAt),
+    index("order_returns_order_idx").on(table.userId, table.orderId),
+  ],
+);
+
 export const userRelations = relations(user, ({ many }) => ({
   whatsappSessions: many(whatsappSessions),
   conversations: many(conversations),
   orders: many(orders),
   products: many(products),
+  orderReturns: many(orderReturns),
 }));
 
 export const conversationRelations = relations(conversations, ({ many, one }) => ({
@@ -315,4 +361,10 @@ export const monitoredChatRelations = relations(monitoredChats, ({ one }) => ({
 export const orderEventRelations = relations(orderEvents, ({ one }) => ({
   user: one(user, { fields: [orderEvents.userId], references: [user.id] }),
   order: one(orders, { fields: [orderEvents.orderId], references: [orders.id] }),
+}));
+
+export const orderReturnRelations = relations(orderReturns, ({ one }) => ({
+  user: one(user, { fields: [orderReturns.userId], references: [user.id] }),
+  order: one(orders, { fields: [orderReturns.orderId], references: [orders.id] }),
+  product: one(products, { fields: [orderReturns.productId], references: [products.id] }),
 }));

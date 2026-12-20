@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   RiAddLine,
+  RiChat3Line,
   RiCheckLine,
   RiCloseLine,
   RiDeleteBinLine,
@@ -64,6 +65,7 @@ export function OrderDetail({
   onClose,
   onOrderUpdated,
   onOrderDeleted,
+  onOpenChat,
 }: {
   order: Order;
   products?: Product[];
@@ -71,6 +73,7 @@ export function OrderDetail({
   onClose: () => void;
   onOrderUpdated?: (order: Order) => void;
   onOrderDeleted?: (orderId: string) => void;
+  onOpenChat?: (order: Order) => void;
 }) {
   const [customerName, setCustomerName] = useState(order.customerName);
   const [customerPhone, setCustomerPhone] = useState(
@@ -307,6 +310,16 @@ export function OrderDetail({
               </span>
             </div>
             <div className="flex items-center gap-2">
+              {onOpenChat && (
+                <Button
+                  size="small"
+                  variant="secondary"
+                  leadingIcon={RiChat3Line}
+                  onClick={() => onOpenChat(order)}
+                >
+                  Chat thread
+                </Button>
+              )}
               {whatsappChatUrl && (
                 <ButtonLink
                   href={whatsappChatUrl}
@@ -561,40 +574,6 @@ export function OrderDetail({
               )}
             </section>
           )}
-
-          <section className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-title-3-semibold text-text-primary">Original messages</h3>
-              <span className="text-caption-1-regular text-text-tertiary">Always preserved</span>
-            </div>
-            {order.messages.length === 0 ? (
-              <p className="rounded-2lg bg-background-secondary-default p-3 text-body-2-regular text-text-tertiary">
-                This order was added manually without linked WhatsApp messages.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2 rounded-2lg bg-background-secondary-default p-3">
-                {order.messages.map((message) => (
-                  <div
-                    key={message.id}
-                    className={cx(
-                      "rounded-xl p-3",
-                      message.direction === "outgoing"
-                        ? "ms-6 bg-accent-50"
-                        : "me-6 bg-background-primary-default",
-                    )}
-                  >
-                    <p className="text-body-regular text-text-primary" dir="auto">
-                      {message.content}
-                    </p>
-                    <p className="mt-1 text-caption-2-regular text-text-tertiary">
-                      {formatMessageTime(message.timestamp)} ·{" "}
-                      {message.direction === "incoming" ? "Customer" : "You"}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
 
           {order.events.length > 0 && (
             <section className="flex flex-col gap-2">

@@ -8,6 +8,7 @@ import {
   monitoredChats,
   orderEvents,
   orderItems,
+  orderReturns,
   orders,
   products,
   user,
@@ -22,9 +23,12 @@ import type {
   MonitoredChatInfo,
   Order,
   OrderItem,
+  OrderReturn,
   OrderStatus,
   Product,
   ProductWithStats,
+  ReturnReason,
+  ReturnStatus,
   WhatsAppSessionInfo,
 } from "@/lib/types";
 
@@ -73,6 +77,64 @@ async function ensureProductsSchema() {
     }
   })();
   return productsSchemaReady;
+}
+
+let returnsSchemaReady: Promise<void> | null = null;
+
+async function ensureReturnsSchema() {
+  if (returnsSchemaReady) return returnsSchemaReady;
+  const database = requireDb();
+  await ensureProductsSchema();
+  returnsSchemaReady = (async () => {
+    try {
+      await database.execute(sql`
+        DO $$ BEGIN
+          CREATE TYPE "public"."return_reason" AS ENUM('size_exchange', 'damaged_item', 'refused_cod', 'wrong_item', 'other');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `);
+      await database.execute(sql`
+        DO $$ BEGIN
+          CREATE TYPE "public"."return_status" AS ENUM('requested', 'approved', 'received', 'resolved', 'rejected');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `);
+      await database.execute(sql`
+        CREATE TABLE IF NOT EXISTS "order_returns" (
+          "id" text PRIMARY KEY NOT NULL,
+          "user_id" text NOT NULL REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action,
+          "order_id" text REFERENCES "public"."orders"("id") ON DELETE set null ON UPDATE no action,
+          "product_id" text REFERENCES "public"."products"("id") ON DELETE set null ON UPDATE no action,
+          "customer_name" text NOT NULL,
+          "customer_phone" text NOT NULL,
+          "item_name" text NOT NULL,
+          "quantity" integer DEFAULT 1 NOT NULL,
+          "variant" text,
+          "exchange_variant" text,
+          "reason" "return_reason" DEFAULT 'size_exchange' NOT NULL,
+          "status" "return_status" DEFAULT 'requested' NOT NULL,
+          "restock_item" boolean DEFAULT true NOT NULL,
+          "restocked_at" timestamp with time zone,
+          "refund_amount" integer,
+          "notes" text,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+          "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+        )
+      `);
+      await database.execute(sql`
+        CREATE INDEX IF NOT EXISTS "order_returns_user_status_idx" ON "order_returns" USING btree ("user_id","status","created_at")
+      `);
+      await database.execute(sql`
+        CREATE INDEX IF NOT EXISTS "order_returns_order_idx" ON "order_returns" USING btree ("user_id","order_id")
+      `);
+    } catch (error) {
+      returnsSchemaReady = null;
+      throw error;
+    }
+  })();
+  return returnsSchemaReady;
 }
 
 export async function getOrCreateQrWorkspace(): Promise<{ id: string; name: string }> {
@@ -1060,6 +1122,191 @@ export async function deleteProduct(userId: string, productId: string): Promise<
     .delete(products)
     .where(and(eq(products.userId, userId), eq(products.id, productId)))
     .returning({ id: products.id });
+
+  return deleted.length > 0;
+}
+
+function serializeOrderReturn(row: typeof orderReturns.$inferSelect): OrderReturn {
+  return {
+    id: row.id,
+    orderId: row.orderId ?? null,
+    productId: row.productId ?? null,
+    customerName: row.customerName,
+    customerPhone: row.customerPhone,
+    itemName: row.itemName,
+    quantity: row.quantity,
+    variant: row.variant ?? null,
+    exchangeVariant: row.exchangeVariant ?? null,
+    reason: row.reason,
+    status: row.status,
+    restockItem: row.restockItem,
+    restockedAt: row.restockedAt ? row.restockedAt.toISOString() : null,
+    refundAmount: row.refundAmount ?? null,
+    notes: row.notes ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function getReturns(userId: string): Promise<OrderReturn[]> {
+  const database = requireDb();
+  await ensureReturnsSchema();
+  const rows = await database
+    .select()
+    .from(orderReturns)
+    .where(eq(orderReturns.userId, userId))
+    .orderBy(desc(orderReturns.createdAt));
+
+  return rows.map(serializeOrderReturn);
+}
+
+export type CreateReturnInput = {
+  orderId?: string | null;
+  productId?: string | null;
+  customerName: string;
+  customerPhone: string;
+  itemName: string;
+  quantity: number;
+  variant?: string | null;
+  exchangeVariant?: string | null;
+  reason: ReturnReason;
+  status?: ReturnStatus;
+  restockItem: boolean;
+  refundAmount?: number | null;
+  notes?: string | null;
+};
+
+export async function createReturn(userId: string, input: CreateReturnInput): Promise<OrderReturn> {
+  const database = requireDb();
+  await ensureReturnsSchema();
+  const now = new Date();
+  const status: ReturnStatus = input.status ?? "requested";
+  const shouldRestockNow =
+    (status === "received" || status === "resolved") &&
+    input.restockItem &&
+    Boolean(input.productId);
+
+  const [created] = await database
+    .insert(orderReturns)
+    .values({
+      userId,
+      orderId: input.orderId?.trim() || null,
+      productId: input.productId?.trim() || null,
+      customerName: input.customerName.trim(),
+      customerPhone: input.customerPhone.trim(),
+      itemName: input.itemName.trim(),
+      quantity: Math.max(1, Math.round(input.quantity)),
+      variant: input.variant?.trim() || null,
+      exchangeVariant: input.exchangeVariant?.trim() || null,
+      reason: input.reason,
+      status,
+      restockItem: input.restockItem,
+      restockedAt: shouldRestockNow ? now : null,
+      refundAmount: input.refundAmount ?? null,
+      notes: input.notes?.trim() || null,
+    })
+    .returning();
+
+  if (shouldRestockNow && created.productId) {
+    await database
+      .update(products)
+      .set({
+        stock: sql`${products.stock} + ${created.quantity}`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(products.userId, userId),
+          eq(products.id, created.productId),
+          sql`${products.stock} IS NOT NULL`,
+        ),
+      );
+  }
+
+  return serializeOrderReturn(created);
+}
+
+export type UpdateReturnInput = {
+  status?: ReturnStatus;
+  reason?: ReturnReason;
+  exchangeVariant?: string | null;
+  restockItem?: boolean;
+  refundAmount?: number | null;
+  notes?: string | null;
+  productId?: string | null;
+};
+
+export async function updateReturn(
+  userId: string,
+  returnId: string,
+  input: UpdateReturnInput,
+): Promise<OrderReturn | null> {
+  const database = requireDb();
+  await ensureReturnsSchema();
+  const [existing] = await database
+    .select()
+    .from(orderReturns)
+    .where(and(eq(orderReturns.userId, userId), eq(orderReturns.id, returnId)))
+    .limit(1);
+
+  if (!existing) return null;
+
+  const now = new Date();
+  const nextStatus = input.status ?? existing.status;
+  const nextRestockItem = input.restockItem ?? existing.restockItem;
+  const nextProductId = input.productId !== undefined ? input.productId : existing.productId;
+  const shouldRestockNow =
+    !existing.restockedAt &&
+    (nextStatus === "received" || nextStatus === "resolved") &&
+    nextRestockItem &&
+    Boolean(nextProductId);
+
+  const values: Partial<typeof orderReturns.$inferInsert> = {
+    updatedAt: now,
+  };
+  if (input.status !== undefined) values.status = input.status;
+  if (input.reason !== undefined) values.reason = input.reason;
+  if (input.exchangeVariant !== undefined) values.exchangeVariant = input.exchangeVariant?.trim() || null;
+  if (input.restockItem !== undefined) values.restockItem = input.restockItem;
+  if (input.refundAmount !== undefined) values.refundAmount = input.refundAmount ?? null;
+  if (input.notes !== undefined) values.notes = input.notes?.trim() || null;
+  if (input.productId !== undefined) values.productId = input.productId?.trim() || null;
+  if (shouldRestockNow) values.restockedAt = now;
+
+  const [updated] = await database
+    .update(orderReturns)
+    .set(values)
+    .where(and(eq(orderReturns.userId, userId), eq(orderReturns.id, returnId)))
+    .returning();
+
+  if (!updated) return null;
+
+  if (shouldRestockNow && updated.productId) {
+    await database
+      .update(products)
+      .set({
+        stock: sql`${products.stock} + ${updated.quantity}`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(products.userId, userId),
+          eq(products.id, updated.productId),
+          sql`${products.stock} IS NOT NULL`,
+        ),
+      );
+  }
+
+  return serializeOrderReturn(updated);
+}
+
+export async function deleteReturn(userId: string, returnId: string): Promise<boolean> {
+  const database = requireDb();
+  await ensureReturnsSchema();
+  const deleted = await database
+    .delete(orderReturns)
+    .where(and(eq(orderReturns.userId, userId), eq(orderReturns.id, returnId)))
+    .returning({ id: orderReturns.id });
 
   return deleted.length > 0;
 }

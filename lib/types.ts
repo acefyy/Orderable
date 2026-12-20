@@ -158,3 +158,37 @@ export type DashboardPayload = {
   activities: Activity[];
   whatsapp: WhatsAppSessionInfo;
 };
+
+export type ReturnReason =
+  | "size_exchange"
+  | "damaged_item"
+  | "refused_cod"
+  | "wrong_item"
+  | "other";
+
+export type ReturnStatus =
+  | "requested"
+  | "approved"
+  | "received"
+  | "resolved"
+  | "rejected";
+
+export type OrderReturn = {
+  id: string;
+  orderId: string | null;
+  productId: string | null;
+  customerName: string;
+  customerPhone: string;
+  itemName: string;
+  quantity: number;
+  variant: string | null;
+  exchangeVariant: string | null;
+  reason: ReturnReason;
+  status: ReturnStatus;
+  restockItem: boolean;
+  restockedAt: string | null;
+  refundAmount: number | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};

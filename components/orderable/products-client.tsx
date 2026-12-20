@@ -7,27 +7,53 @@ import {
   RiCheckLine,
   RiDeleteBinLine,
   RiEditLine,
+  RiSearchLine,
   RiShoppingBag3Line,
   RiWallet3Line,
 } from "@remixicon/react";
+import {
+  flexRender,
+  getCoreRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type PaginationState,
+  type SortingState,
+} from "@tanstack/react-table";
 import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
 import { Chip } from "@/components/base/badges/chip";
-import { Counter } from "@/components/base/badges/counter";
 import { Button } from "@/components/base/buttons/button";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
-import { Input } from "@/components/base/input/input";
+import { Input, InputBase } from "@/components/base/input/input";
 import { AlertDialog, Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
-import { SearchField } from "@/components/base/search-field/search-field";
+import { Pagination } from "@/components/base/pagination/pagination";
+import { Select, SelectItem } from "@/components/base/select/select";
 import { Switch } from "@/components/base/switch/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
+} from "@/components/base/table/table";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { toast } from "@/components/base/toast/toast";
+import { ChevronSortDown } from "@/components/foundations/icons/chevrons";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
 import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
 import { computeProductsWithStats } from "@/lib/products-stats";
 import type { Order, Product, ProductWithStats } from "@/lib/types";
+import { cx } from "@/utils/cx";
 
-const PANEL_CLASS =
-  "rounded-3xl border border-border-button-default bg-background-secondary-default p-5";
+const productStatusFilters = [
+  { id: "all", label: "All statuses" },
+  { id: "active", label: "Active" },
+  { id: "paused", label: "Paused" },
+] as const;
+
+type ProductStatusFilter = (typeof productStatusFilters)[number]["id"];
 
 function formatCurrency(amount: number) {
   return `PKR ${new Intl.NumberFormat("en-PK").format(amount)}`;
@@ -44,6 +70,9 @@ export function ProductsClient({
 }) {
   const [products, setProducts] = useState<ProductWithStats[]>(initialProducts);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>("all");
+  const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductWithStats | null>(null);
@@ -89,15 +118,132 @@ export function ProductsClient({
     setModalOpen(true);
   };
 
+  const statusCounts = useMemo(
+    () => ({
+      all: products.length,
+      active: products.filter((product) => product.isActive).length,
+      paused: products.filter((product) => !product.isActive).length,
+    }),
+    [products],
+  );
+
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return products;
-    return products.filter((product) =>
-      `${product.name} ${product.sku ?? ""} ${product.category ?? ""} ${product.variants.join(" ")}`
+    return products.filter((product) => {
+      if (statusFilter === "active" && !product.isActive) return false;
+      if (statusFilter === "paused" && product.isActive) return false;
+      if (!normalized) return true;
+      return `${product.name} ${product.sku ?? ""} ${product.category ?? ""} ${product.variants.join(" ")}`
         .toLowerCase()
-        .includes(normalized),
-    );
-  }, [products, query]);
+        .includes(normalized);
+    });
+  }, [products, query, statusFilter]);
+
+  const columns = useMemo<ColumnDef<ProductWithStats>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Product",
+        cell: ({ row }) => (
+          <div className="min-w-48">
+            <span className="block truncate text-body-medium text-text-primary">{row.original.name}</span>
+            <span className="block text-caption-1-regular text-text-tertiary">
+              {row.original.sku ? `SKU ${row.original.sku}` : row.original.category ?? "No SKU"}
+            </span>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "price",
+        header: "Price",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-body-2-regular tabular-nums text-text-secondary">
+            {row.original.price !== null ? formatCurrency(row.original.price) : "Not set"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "stock",
+        header: "Stock",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-body-2-regular tabular-nums text-text-secondary">
+            {row.original.stock !== null ? `${row.original.stock} in stock` : "Untracked"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "isActive",
+        header: "Status",
+        enableSorting: false,
+        cell: ({ row }) => (
+          <Chip variant="subtle" color={row.original.isActive ? "lime" : "neutral"}>
+            {row.original.isActive ? "Active" : "Paused"}
+          </Chip>
+        ),
+      },
+      {
+        accessorKey: "totalUnitsOrdered",
+        header: "Units ordered",
+        cell: ({ row }) => (
+          <div className="whitespace-nowrap">
+            <span className="block text-body-2-medium tabular-nums text-text-primary">
+              {row.original.totalUnitsOrdered} {row.original.totalUnitsOrdered === 1 ? "unit" : "units"}
+            </span>
+            <span className="block text-caption-2-regular tabular-nums text-text-tertiary">
+              {row.original.price !== null ? formatCurrency(row.original.revenue) : `${row.original.orderCount} orders`}
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        header: "Action",
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex items-center gap-1">
+            <Button size="small" variant="secondary" onClick={() => setSelectedId(row.original.id)}>
+              View
+            </Button>
+            <Button
+              size="small"
+              variant="ghost"
+              iconOnly
+              leadingIcon={RiEditLine}
+              aria-label={`Edit ${row.original.name}`}
+              onClick={() => openEditModal(row.original)}
+            />
+            <Button
+              size="small"
+              variant="ghost"
+              iconOnly
+              leadingIcon={RiDeleteBinLine}
+              aria-label={`Delete ${row.original.name}`}
+              onClick={() => setDeleteTarget(row.original)}
+            />
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const table = useReactTable({
+    data: filtered,
+    columns,
+    getRowId: (row) => row.id,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
+  const headers = table.getHeaderGroups()[0].headers;
+  const rows = table.getRowModel().rows;
+  const totalPages = table.getPageCount();
+  const resetPage = () => setPagination((current) => ({ ...current, pageIndex: 0 }));
 
   const selectedProduct = useMemo(
     () => products.find((p) => p.id === selectedId) ?? null,
@@ -295,14 +441,6 @@ export function ProductsClient({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-64">
-            <SearchField
-              aria-label="Search products"
-              placeholder="Search name, SKU, or category"
-              value={query}
-              onChange={setQuery}
-            />
-          </div>
           <Button leadingIcon={RiAddLine} onClick={openCreateModal}>
             Add product
           </Button>
@@ -311,95 +449,113 @@ export function ProductsClient({
 
       <StatCards variant="footer" columns={4} stats={kpiStats} />
 
-      <section className={PANEL_CLASS}>
-        <div className="flex items-center justify-between gap-3 border-b border-separator-border pb-4">
-          <div className="flex items-center gap-2">
-            <RiBox3Line className="size-5 text-foreground-icon-secondary" aria-hidden />
-            <h2 className="text-title-2-medium text-text-primary">Catalog</h2>
+      <section
+        aria-label="Products data table"
+        className="flex w-full flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default"
+      >
+        <div className="flex w-full flex-col gap-3 border-b border-separator-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div>
+            <p className="text-body-2-regular text-text-tertiary">Total results</p>
+            <p className="text-body-medium text-text-primary">
+              {filtered.length.toLocaleString()} {filtered.length === 1 ? "product" : "products"}
+            </p>
           </div>
-          <Counter color="neutral">{filtered.length}</Counter>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <Select
+              aria-label="Filter products by status"
+              selectedKey={statusFilter}
+              onSelectionChange={(key) => {
+                setStatusFilter(String(key) as ProductStatusFilter);
+                resetPage();
+              }}
+              className="w-full sm:w-48"
+            >
+              {productStatusFilters.map((filter) => (
+                <SelectItem key={filter.id} id={filter.id} textValue={filter.label}>
+                  {filter.label} ({statusCounts[filter.id]})
+                </SelectItem>
+              ))}
+            </Select>
+            <InputBase
+              aria-label="Search products"
+              placeholder="Search products"
+              leadingIcon={RiSearchLine}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                resetPage();
+              }}
+              fieldClassName="w-full rounded-full bg-background-secondary-default sm:w-64"
+              className="text-body-medium"
+            />
+          </div>
         </div>
 
-        {filtered.length === 0 ? (
-          <div className="mt-6 flex flex-col items-center justify-center rounded-2lg bg-background-inner-default px-4 py-12 text-center">
-            <RiBox3Line className="size-8 text-foreground-icon-tertiary" aria-hidden />
-            <p className="mt-3 text-body-medium text-text-primary">
-              {products.length === 0 ? "No products yet" : "No products match your search"}
-            </p>
-            <p className="mt-1 max-w-sm text-body-2-regular text-text-secondary">
-              {products.length === 0
-                ? "Add your first product to select it when creating or editing orders and track sales stats."
-                : "Try searching with a different product name, SKU, or category."}
-            </p>
-            {products.length === 0 && (
-              <Button size="small" leadingIcon={RiAddLine} onClick={openCreateModal} className="mt-4">
-                Add product
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="mt-2 flex flex-col divide-y divide-separator-border">
-            {filtered.map((product) => (
-              <div
-                key={product.id}
-                className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(product.id)}
-                  className="min-w-0 flex-1 cursor-pointer text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-body-medium text-text-primary">{product.name}</span>
-                    <Chip variant="subtle" color={product.isActive ? "lime" : "neutral"}>
-                      {product.isActive ? "Active" : "Paused"}
-                    </Chip>
-                    {product.category && (
-                      <Chip variant="subtle" color="neutral">
-                        {product.category}
-                      </Chip>
+        <div className="overflow-x-auto">
+          <Table aria-label="Products" size="md" className="min-w-[960px]" containerClassName="w-full">
+            <TableHeader>
+              {headers.map((header) => {
+                const id = header.column.id;
+                const label = flexRender(header.column.columnDef.header, header.getContext());
+                const canSort = header.column.getCanSort();
+                return (
+                  <TableColumn key={header.id} id={header.id} isRowHeader={id === "name"}>
+                    {canSort ? (
+                      <button
+                        type="button"
+                        onClick={header.column.getToggleSortingHandler()}
+                        className="flex cursor-pointer items-center gap-0.5"
+                      >
+                        {label}
+                        <ChevronSortDown
+                          className={cx(
+                            "size-5",
+                            header.column.getIsSorted() === "asc" && "rotate-180",
+                            !header.column.getIsSorted() && "text-text-tertiary",
+                          )}
+                        />
+                      </button>
+                    ) : (
+                      label
                     )}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption-1-regular text-text-tertiary">
-                    {product.sku && <span>SKU {product.sku}</span>}
-                    <span>{product.price !== null ? formatCurrency(product.price) : "No price set"}</span>
-                    <span>{product.stock !== null ? `${product.stock} in stock` : "Stock untracked"}</span>
-                    {product.variants.length > 0 && (
-                      <span>{product.variants.length} variant{product.variants.length === 1 ? "" : "s"}</span>
-                    )}
-                  </div>
-                </button>
-
-                <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-end">
-                  <div className="text-start sm:text-end">
-                    <p className="text-body-2-medium tabular-nums text-text-primary">
-                      {product.totalUnitsOrdered} {product.totalUnitsOrdered === 1 ? "unit" : "units"}
-                    </p>
-                    <p className="text-caption-2-regular tabular-nums text-text-tertiary">
-                      {product.price !== null ? formatCurrency(product.revenue) : `${product.orderCount} orders`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      iconOnly
-                      leadingIcon={RiEditLine}
-                      aria-label={`Edit ${product.name}`}
-                      onClick={() => openEditModal(product)}
-                    />
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      iconOnly
-                      leadingIcon={RiDeleteBinLine}
-                      aria-label={`Delete ${product.name}`}
-                      onClick={() => setDeleteTarget(product)}
-                    />
-                  </div>
+                  </TableColumn>
+                );
+              })}
+            </TableHeader>
+            <TableBody
+              renderEmptyState={() => (
+                <div className="flex h-44 flex-col items-center justify-center gap-1 text-center">
+                  <p className="text-body-medium text-text-secondary">
+                    {products.length === 0 ? "No products yet" : "No products found"}
+                  </p>
+                  <p className="text-body-2-regular text-text-tertiary">
+                    {products.length === 0
+                      ? "Add your first product to select it when creating or editing orders."
+                      : "Try adjusting your search or status filter."}
+                  </p>
                 </div>
-              </div>
-            ))}
+              )}
+            >
+              {rows.map((row) => (
+                <TableRow key={row.id} id={row.id}>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+
+        {totalPages > 1 && (
+          <div className="border-t border-separator-border px-4 py-3 sm:px-5">
+            <Pagination
+              page={pagination.pageIndex + 1}
+              totalPages={totalPages}
+              onChange={(page) => table.setPageIndex(page - 1)}
+            />
           </div>
         )}
       </section>

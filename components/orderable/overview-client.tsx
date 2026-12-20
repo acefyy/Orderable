@@ -16,11 +16,11 @@ import { Chip } from "@/components/base/badges/chip";
 import { Counter } from "@/components/base/badges/counter";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Drawer } from "@/components/base/drawer/drawer";
-import { Notification } from "@/components/base/notification/notification";
 import { Popover, PopoverFooter, PopoverHeader, PopoverTrigger } from "@/components/base/popover/popover";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Slider } from "@/components/base/slider/slider";
 import { toast } from "@/components/base/toast/toast";
+import { OrdersChartCard, type OrdersPoint } from "@/components/application/dashboard/orders-chart-card";
 import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
 import { OrderDetail } from "@/components/orderable/order-detail";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
@@ -69,17 +69,31 @@ function ActivityIcon({ type }: { type: Activity["type"] }) {
   );
 }
 
+const PAYMENT_COLORS = [
+  "bg-chart-6",
+  "bg-chart-1",
+  "bg-chart-5",
+  "bg-chart-2",
+  "bg-chart-8",
+  "bg-chart-3",
+  "bg-chart-4",
+  "bg-chart-7",
+  "bg-chart-9",
+] as const;
+
 function MetricBar({
   label,
   value,
   max,
   meta,
+  barClassName = "bg-accent-500",
   children,
 }: {
   label: string;
   value: number;
   max: number;
   meta: string;
+  barClassName?: string;
   children?: React.ReactNode;
 }) {
   const width = value > 0 ? Math.max(8, Math.round((value / Math.max(1, max)) * 100)) : 0;
@@ -94,7 +108,10 @@ function MetricBar({
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-chart-track">
         <div
-          className="h-full rounded-full bg-accent-500 transition-[width] duration-500 motion-reduce:transition-none"
+          className={cx(
+            "h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none",
+            barClassName,
+          )}
           style={{ width: `${width}%` }}
         />
       </div>
@@ -162,14 +179,25 @@ export function OverviewClient({
         .slice(0, 5),
     [data.orders, focusScope, minConfidence],
   );
-  const maxDailyCount = useMemo(
-    () => Math.max(1, ...data.dailyActivity.map((point) => point.count)),
-    [data.dailyActivity],
-  );
-  const weekTotal = useMemo(
-    () => data.dailyActivity.reduce((sum, point) => sum + point.count, 0),
-    [data.dailyActivity],
-  );
+  const ordersChartData = useMemo<OrdersPoint[]>(() => {
+    const countsByDate = new Map<string, number>();
+    for (const order of data.orders) {
+      const dateKey = new Date(order.receivedAt).toISOString().slice(0, 10);
+      countsByDate.set(dateKey, (countsByDate.get(dateKey) ?? 0) + 1);
+    }
+
+    return data.dailyActivity.map((point) => {
+      const currentDate = new Date(`${point.date}T00:00:00.000Z`);
+      const prevDate = new Date(currentDate);
+      prevDate.setUTCDate(prevDate.getUTCDate() - 7);
+      const prevKey = prevDate.toISOString().slice(0, 10);
+      return {
+        label: point.label,
+        current: point.count,
+        previous: countsByDate.get(prevKey) ?? 0,
+      };
+    });
+  }, [data.dailyActivity, data.orders]);
   const maxStatusCount = useMemo(
     () => Math.max(1, data.stats.pending, data.stats.needsInformation, data.stats.confirmed, data.stats.rejected),
     [data.stats],
@@ -322,76 +350,16 @@ export function OverviewClient({
         </div>
       </header>
 
-      {(data.stats.pending > 0 || data.stats.needsInformation > 0 || wa.connectionStatus !== "connected") && (
-        <div className="flex flex-col gap-3">
-          {(data.stats.pending > 0 || data.stats.needsInformation > 0) && (
-            <Notification
-              status="information"
-              dismissible={false}
-              title={`${data.stats.pending + data.stats.needsInformation} order${data.stats.pending + data.stats.needsInformation === 1 ? "" : "s"} need your attention`}
-              description="Review pending orders and follow up on missing delivery details from your inbox."
-              actions={[{ label: "Review orders", variant: "primary", onClick: () => router.push(isDemo ? "/demo/orders" : "/orders") }]}
-            />
-          )}
-          {wa.connectionStatus !== "connected" && (
-            <Notification
-              status="information"
-              dismissible={false}
-              title={wa.connectionStatus === "qr_ready" ? "WhatsApp is ready to pair" : "Connect WhatsApp to capture orders"}
-              description={
-                wa.connectionStatus === "qr_ready"
-                  ? "Your pairing session is ready. Finish linking the device to start receiving orders."
-                  : "Link your business WhatsApp to turn incoming messages into reviewable orders."
-              }
-              actions={[{ label: "Open WhatsApp setup", variant: "secondary", onClick: () => window.dispatchEvent(new CustomEvent("orderable:open-settings", { detail: "whatsapp" })) }]}
-            />
-          )}
-        </div>
-      )}
-
       <StatCards variant="footer" columns={4} stats={kpiStats} />
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.55fr)]">
-        <div className={PANEL_CLASS}>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <RiPulseLine className="size-5 text-foreground-icon-secondary" aria-hidden />
-                <h2 className="text-title-2-medium text-text-primary">Order activity</h2>
-              </div>
-              <p className="mt-1 text-body-2-regular text-text-secondary">
-                {weekTotal} {weekTotal === 1 ? "order" : "orders"} detected over the last 7 days
-              </p>
-            </div>
-            <Chip variant="subtle" color="blue">Live</Chip>
-          </div>
-          <div className="mt-8 grid h-48 grid-cols-7 items-end gap-3 px-2" aria-label="Order activity chart">
-            {data.dailyActivity.map((point) => {
-              const barHeight = point.count === 0 ? 6 : Math.max(14, Math.round((point.count / maxDailyCount) * 100));
-              return (
-                <div
-                  key={point.date}
-                  className="group flex h-full flex-col items-center justify-end gap-2"
-                  title={`${point.date}: ${point.count} order${point.count === 1 ? "" : "s"}`}
-                >
-                  <span className="text-caption-2-medium tabular-nums text-text-tertiary transition-colors group-hover:text-text-primary">
-                    {point.count}
-                  </span>
-                  <div className="flex h-32 w-full items-end justify-center">
-                    <div
-                      className={cx(
-                        "w-full max-w-9 rounded-t-md transition-[height,background-color] duration-500 motion-reduce:transition-none",
-                        point.count > 0 ? "bg-accent-500 group-hover:bg-accent-600" : "bg-chart-track",
-                      )}
-                      style={{ height: `${barHeight}%` }}
-                    />
-                  </div>
-                  <span className="text-caption-2-regular text-text-tertiary">{point.label}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <OrdersChartCard
+          data={ordersChartData}
+          title="Orders (last 7 days)"
+          currentLabel="This week"
+          previousLabel="Last week"
+          className="h-full min-h-[344px] rounded-3xl border border-border-button-default p-5"
+        />
 
         <div className={PANEL_CLASS}>
           <div className="flex items-start justify-between gap-4">
@@ -477,26 +445,32 @@ export function OverviewClient({
             </p>
           ) : (
             <>
-              <div className="mt-6 flex h-3 overflow-hidden rounded-full bg-chart-track" aria-label="Payment method distribution">
-                {data.analytics.paymentMethods.map((method) => (
+              <div className="mt-6 flex h-3 gap-0.5 overflow-hidden rounded-full bg-chart-track" aria-label="Payment method distribution">
+                {data.analytics.paymentMethods.map((method, index) => (
                   <div
                     key={method.method}
-                    className="h-full bg-accent-500 first:bg-accent-600 odd:bg-accent-400"
+                    className={cx("h-full", PAYMENT_COLORS[index % PAYMENT_COLORS.length])}
                     style={{ width: `${Math.max(2, Math.round(method.share * 100))}%` }}
                     title={`${method.method}: ${Math.round(method.share * 100)}%`}
                   />
                 ))}
               </div>
               <div className="mt-6 flex flex-col gap-4">
-                {data.analytics.paymentMethods.map((method) => (
-                  <MetricBar
-                    key={method.method}
-                    label={method.method}
-                    value={method.count}
-                    max={maxPaymentCount}
-                    meta={`${method.count} · ${Math.round(method.share * 100)}%`}
-                  />
-                ))}
+                {data.analytics.paymentMethods.map((method, index) => {
+                  const colorClass = PAYMENT_COLORS[index % PAYMENT_COLORS.length];
+                  return (
+                    <MetricBar
+                      key={method.method}
+                      label={method.method}
+                      value={method.count}
+                      max={maxPaymentCount}
+                      meta={`${method.count} · ${Math.round(method.share * 100)}%`}
+                      barClassName={colorClass}
+                    >
+                      <span className={cx("size-2.5 shrink-0 rounded-full", colorClass)} aria-hidden />
+                    </MetricBar>
+                  );
+                })}
               </div>
             </>
           )}

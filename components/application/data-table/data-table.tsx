@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RiCheckLine, RiCloseLine, RiSearchLine } from "@remixicon/react";
+import { RiChat3Line, RiCheckLine, RiCloseLine, RiSearchLine } from "@remixicon/react";
 import {
   flexRender,
   getCoreRowModel,
@@ -56,6 +56,7 @@ export function DataTable({
   statusFilter,
   onStatusFilterChange,
   onReview,
+  onOpenChat,
   onBulkUpdate,
   bulkBusy = false,
 }: {
@@ -63,6 +64,7 @@ export function DataTable({
   statusFilter: StatusFilter;
   onStatusFilterChange: (next: StatusFilter) => void;
   onReview: (order: Order) => void;
+  onOpenChat?: (order: Order) => void;
   onBulkUpdate?: (orderIds: string[], status: OrderStatus, rejectionReason?: string) => Promise<void>;
   bulkBusy?: boolean;
 }) {
@@ -123,7 +125,7 @@ export function DataTable({
         header: "Payment",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="text-body-2-regular text-text-secondary">{row.original.paymentMethod ?? "—"}</span>
+          <span className="text-body-2-regular text-text-secondary">{row.original.paymentMethod ?? "-"}</span>
         ),
       },
       {
@@ -155,13 +157,25 @@ export function DataTable({
         header: "Action",
         enableSorting: false,
         cell: ({ row }) => (
-          <Button size="small" variant="secondary" onClick={() => onReview(row.original)}>
-            Review
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {onOpenChat && (
+              <Button
+                size="small"
+                variant="ghost"
+                iconOnly
+                leadingIcon={RiChat3Line}
+                aria-label={`View chat for ${row.original.customerName}`}
+                onClick={() => onOpenChat(row.original)}
+              />
+            )}
+            <Button size="small" variant="secondary" onClick={() => onReview(row.original)}>
+              Review
+            </Button>
+          </div>
         ),
       },
     ],
-    [onReview],
+    [onOpenChat, onReview],
   );
 
   // TanStack Table exposes mutable accessors that cannot be memoized by React Compiler.
