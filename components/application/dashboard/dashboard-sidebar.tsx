@@ -24,7 +24,6 @@ import {
   RiChatAiLine,
   RiChatSmile3Fill,
   RiCloseLine,
-  RiCustomerServiceLine,
   RiFolderLine,
   RiFolderOpenLine,
   RiGuideLine,
@@ -39,6 +38,7 @@ import {
   RiSideBarFill,
   RiUserSmileLine,
 } from "@remixicon/react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button as AriaButton } from "react-aria-components";
 import { SettingsModal } from "@/components/application/settings/settings-modal";
@@ -51,7 +51,6 @@ import { cx } from "@/utils/cx";
 import { DashboardTeamMenu } from "./dashboard-team-menu";
 import {
   TEAM_SETTINGS_PAGES,
-  TEAM_SUPPORT_PAGE,
   teamMenuLinks as teamMenuLinksFor,
   teamSettingsNavKey,
   teamSettingsNavTab,
@@ -140,7 +139,7 @@ function NavItem({
 }) {
   const localize = useTemplateCopy();
   return localize((
-    <a
+    <Link
       href={href}
       onClick={
         onClick
@@ -179,7 +178,7 @@ function NavItem({
         </Collapsible>
       </span>
       {badge && <Collapsible collapsed={collapsed}>{badge}</Collapsible>}
-    </a>
+    </Link>
   ));
 }
 
@@ -484,7 +483,7 @@ function NavFolder({
         <div className="min-h-0 overflow-hidden">
           <div className="flex w-full flex-col gap-0.5 pt-0.5">
             {item.children?.map((child) => (
-              <a
+              <Link
                 key={child.key}
                 href={child.href ? threadHref(child.href) : "#"}
                 aria-current={isCurrent(child) ? "page" : undefined}
@@ -511,7 +510,7 @@ function NavFolder({
                     {child.badge}
                   </span>
                 )}
-              </a>
+              </Link>
             ))}
           </div>
         </div>
@@ -1108,7 +1107,6 @@ export function DashboardSidebar(props: DashboardSidebarProps = {}) {
       {...props}
       tabs={props.items ? undefined : (props.tabs ?? [HOME_TAB, CHAT_TAB, teamSettingsNavTab(base)])}
       teamMenuLinks={props.teamMenuLinks ?? teamMenuLinksFor(base)}
-      supportHref={props.supportHref ?? `${base}${TEAM_SUPPORT_PAGE.path}`}
       selected={page ? teamSettingsNavKey(page.key) : props.selected}
     />
   );
@@ -1157,6 +1155,15 @@ function SidebarBody({
 
   useEffect(() => {
     setSettingsQuery(new URLSearchParams(window.location.search).get("settings"));
+    const onOpenSettings = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (detail === "whatsapp" || detail === "profile" || detail === "appearance") {
+        setSettingsQuery(detail);
+      }
+      setSettingsOpen(true);
+    };
+    window.addEventListener("orderable:open-settings", onOpenSettings);
+    return () => window.removeEventListener("orderable:open-settings", onOpenSettings);
   }, []);
 
   useEffect(() => {
@@ -1170,7 +1177,7 @@ function SidebarBody({
   const collapsed = mobile ? false : collapsedState;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const matches = (label: string) => label.toLocaleLowerCase().includes(normalizedQuery);
-  const secondaryLabels = ["Support", "Settings"];
+  const secondaryLabels = ["Settings"];
   const secondaryMatch = secondaryLabels.some(matches);
 
   const activateSearch = useCallback(() => {
@@ -1223,15 +1230,6 @@ function SidebarBody({
   // Support and Settings, drawn once over the team card and once without it.
   const secondaryNav = (
     <nav className="flex w-full flex-col gap-1">
-      {matches("Support") && (
-        <NavItem
-          icon={RiCustomerServiceLine}
-          label="Support"
-          href={supportHref}
-          isSelected={selected === "support"}
-          collapsed={collapsed}
-        />
-      )}
       {matches("Settings") && (
         <NavItem
           icon={RiSettings4Line}
@@ -1269,7 +1267,7 @@ function SidebarBody({
           back from the rail's own padding, leaving every child exactly where
           it was. */}
       <NavPickContext value={onSubItemSelect}>
-      <div className="-m-[5px] flex min-h-0 w-[calc(100%+10px)] flex-col overflow-y-auto p-[5px] [scrollbar-width:none]">
+      <div className="-m-[5px] flex min-h-0 flex-1 w-[calc(100%+10px)] flex-col overflow-y-auto p-[5px] [scrollbar-width:none]">
         {/* The tab row, at the very top and as wide as the panel's inset allows. */}
         {tabs && <NavTabList folded={collapsed} />}
 

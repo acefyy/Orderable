@@ -2,14 +2,21 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { RiChat3Line, RiDashboardLine, RiMenuLine } from "@remixicon/react";
+import {
+  RiBox3Line,
+  RiChat3Line,
+  RiDashboardLine,
+  RiGroupLine,
+  RiMenuLine,
+} from "@remixicon/react";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import {
   DashboardSidebar,
   type DashboardNavItem,
 } from "@/components/application/dashboard/dashboard-sidebar";
-import { Button } from "@/components/base/buttons/button";
+import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { BrandLockup } from "@/components/orderable/brand-lockup";
+import { DEMO_STATS } from "@/lib/demo-data";
 import type { SellerUser } from "@/lib/types";
 
 export function AppShell({
@@ -25,30 +32,43 @@ export function AppShell({
   const [signingOut, setSigningOut] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const selected = pathname === "/" ? "overview" : (pathname.split("/")[1] ?? "overview");
+  const isDemo = pathname.startsWith("/demo");
+  const segments = pathname.split("/").filter(Boolean);
+  const selected = isDemo ? (segments[1] ?? "overview") : (segments[0] ?? "overview");
 
   if (
     pathname.startsWith("/setup") ||
     pathname.startsWith("/connect") ||
     pathname.startsWith("/privacy") ||
-    pathname.startsWith("/demo") ||
     (!user && pathname === "/")
   ) {
     return <>{children}</>;
   }
 
+  const basePrefix = isDemo ? "/demo" : "";
+  const effectiveUser: SellerUser | null = isDemo
+    ? { id: "demo", name: "Sample Boutique" }
+    : user;
+  const effectivePending = isDemo ? DEMO_STATS.pending : pendingCount;
+
   const navItems: DashboardNavItem[] = [
-    { key: "overview", label: "Overview", icon: RiDashboardLine, href: "/" },
+    { key: "overview", label: "Overview", icon: RiDashboardLine, href: basePrefix || "/" },
     {
       key: "orders",
       label: "Orders",
       icon: RiChat3Line,
-      href: "/orders",
-      badge: pendingCount > 0 ? String(pendingCount) : undefined,
+      href: `${basePrefix}/orders`,
+      badge: effectivePending > 0 ? String(effectivePending) : undefined,
     },
+    { key: "customers", label: "Customers", icon: RiGroupLine, href: `${basePrefix}/customers` },
+    { key: "products", label: "Products", icon: RiBox3Line, href: `${basePrefix}/products` },
   ];
 
   const handleSignOut = async () => {
+    if (isDemo) {
+      router.push("/");
+      return;
+    }
     setSigningOut(true);
     try {
       await fetch("/api/qr/sign-out", { method: "POST" });
@@ -63,13 +83,28 @@ export function AppShell({
 
   return (
     <div className="min-h-dvh bg-background-full">
+      {isDemo && (
+        <div
+          role="status"
+          className="w-full border-b border-accent-200 bg-accent-50 px-4 py-2.5 lg:px-6"
+        >
+          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4">
+            <p className="text-body-2-medium text-text-primary">
+              You’re viewing a demo workspace with sample orders and products.
+            </p>
+            <ButtonLink href="/" variant="secondary" size="xs">
+              Exit
+            </ButtonLink>
+          </div>
+        </div>
+      )}
       <div className="mx-auto flex max-w-[1600px] gap-4 p-3 lg:gap-6 lg:p-6">
         <aside className="sticky top-6 hidden h-[calc(100dvh-3rem)] w-[260px] shrink-0 self-start lg:flex">
           <DashboardSidebar
             logo={logo}
             items={navItems}
             selected={selected}
-            user={user}
+            user={effectiveUser}
             onSignOut={handleSignOut}
             signingOut={signingOut}
             className="h-full w-full"
@@ -91,7 +126,7 @@ export function AppShell({
                   logo={logo}
                   items={navItems}
                   selected={selected}
-                  user={user}
+                  user={effectiveUser}
                   onSignOut={handleSignOut}
                   signingOut={signingOut}
                   mobile

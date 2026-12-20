@@ -6,6 +6,7 @@ import { handleRouteError } from "@/lib/api/response";
 import { readJsonBody } from "@/lib/api/request";
 
 const itemSchema = z.object({
+  productId: z.string().trim().nullable().optional(),
   itemName: z.string().trim().min(1),
   quantity: z.coerce.number().int().min(1).max(9999),
   variant: z.string().trim().nullable().optional(),

@@ -36,6 +36,13 @@
       "when": 1797754172304,
       "tag": "0004_qr_only_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797763557811,
+      "tag": "0005_known_adam_warlock",
+      "breakpoints": true
     }
   ]
 }

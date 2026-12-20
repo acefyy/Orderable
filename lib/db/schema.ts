@@ -203,6 +203,34 @@ export const orders = pgTable(
   ],
 );
 
+export const products = pgTable(
+  "products",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sku: text("sku"),
+    category: text("category"),
+    price: integer("price"),
+    stock: integer("stock"),
+    variants: text("variants")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    description: text("description"),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (table) => [
+    index("products_user_active_idx").on(table.userId, table.isActive),
+    index("products_user_created_idx").on(table.userId, table.createdAt),
+  ],
+);
+
 export const orderItems = pgTable(
   "order_items",
   {
@@ -212,6 +240,7 @@ export const orderItems = pgTable(
     orderId: text("order_id")
       .notNull()
       .references(() => orders.id, { onDelete: "cascade" }),
+    productId: text("product_id").references(() => products.id, { onDelete: "set null" }),
     itemName: text("item_name").notNull(),
     quantity: integer("quantity").notNull().default(1),
     variant: text("variant"),
@@ -245,6 +274,7 @@ export const userRelations = relations(user, ({ many }) => ({
   whatsappSessions: many(whatsappSessions),
   conversations: many(conversations),
   orders: many(orders),
+  products: many(products),
 }));
 
 export const conversationRelations = relations(conversations, ({ many, one }) => ({

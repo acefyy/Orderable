@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type {
   AnchorHTMLAttributes,
   ButtonHTMLAttributes,
@@ -209,20 +210,18 @@ export function ButtonLink<P extends ButtonLinkProps>({
   children,
   className,
   ref,
+  href,
   ...props
 }: P & WithAccessibleName<P>) {
-  return (
-    <a
-      ref={ref}
-      className={cx(
-        styles.base,
-        styles.size[size],
-        styles.variant[variant],
-        iconOnly && styles.iconOnlySize[size],
-        className,
-      )}
-      {...props}
-    >
+  const classes = cx(
+    styles.base,
+    styles.size[size],
+    styles.variant[variant],
+    iconOnly && styles.iconOnlySize[size],
+    className,
+  );
+  const content = (
+    <>
       {Leading ? <Leading className={cx(styles.icon[size], directionalIconClass(Leading))} aria-hidden /> : null}
       {!iconOnly && children !== undefined && children !== null && (
         <span className={styles.label[size]}>{children}</span>
@@ -230,6 +229,27 @@ export function ButtonLink<P extends ButtonLinkProps>({
       {!iconOnly && Trailing ? (
         <Trailing className={cx(styles.icon[size], directionalIconClass(Trailing))} aria-hidden />
       ) : null}
+    </>
+  );
+
+  const isInternal =
+    typeof href === "string" &&
+    href.startsWith("/") &&
+    !href.startsWith("/api/") &&
+    !props.download &&
+    props.target !== "_blank";
+
+  if (isInternal) {
+    return (
+      <Link ref={ref} href={href} className={classes} {...props}>
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <a ref={ref} href={href} className={classes} {...props}>
+      {content}
     </a>
   );
 }

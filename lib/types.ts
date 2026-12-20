@@ -16,10 +16,32 @@ export type SellerUser = {
 
 export type OrderItem = {
   id: string;
+  productId?: string | null;
   itemName: string;
   quantity: number;
   variant: string | null;
   notes: string | null;
+};
+
+export type Product = {
+  id: string;
+  name: string;
+  sku: string | null;
+  category: string | null;
+  price: number | null;
+  stock: number | null;
+  variants: string[];
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ProductWithStats = Product & {
+  totalUnitsOrdered: number;
+  confirmedUnits: number;
+  orderCount: number;
+  revenue: number;
 };
 
 export type ConversationMessage = {

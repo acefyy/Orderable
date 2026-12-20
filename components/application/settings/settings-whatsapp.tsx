@@ -13,8 +13,23 @@ import {
 import { Button } from "@/components/base/buttons/button";
 import { Switch } from "@/components/base/switch/switch";
 import { SettingsCard, SettingsRow } from "./settings-rows";
+import { useSettingsModal } from "./settings-modal-context";
 import { WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
 import type { WhatsAppSessionInfo } from "@/lib/types";
+
+const DEMO_WHATSAPP_SESSION: WhatsAppSessionInfo = {
+  id: "demo-wa",
+  phoneNumber: "+92 300 000 0000",
+  displayName: "Sample Boutique",
+  connectionStatus: "connected",
+  qrCode: null,
+  pairingCode: null,
+  autoMonitorNewChats: true,
+  lastConnectedAt: "2026-12-18T10:00:00.000Z",
+  lastError: null,
+  monitoredChatsCount: 12,
+  totalChatsCount: 15,
+};
 
 export function SettingsWhatsApp() {
   const [session, setSession] = useState<WhatsAppSessionInfo | null>(null);
@@ -26,8 +41,17 @@ export function SettingsWhatsApp() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const { showSaved } = useSettingsModal();
+  const isDemo = typeof window !== "undefined" && window.location.pathname.startsWith("/demo");
+
+  const load = useCallback(async (silent = false) => {
+    if (isDemo) {
+      setSession(DEMO_WHATSAPP_SESSION);
+      setWorkerReachable(true);
+      setLoading(false);
+      return;
+    }
+    if (!silent) setLoading(true);
     try {
       const response = await fetch("/api/whatsapp/status", { cache: "no-store" });
       const body = (await response.json().catch(() => ({}))) as {
@@ -39,23 +63,24 @@ export function SettingsWhatsApp() {
       setSession(body.session);
       setWorkerReachable(Boolean(body.workerReachable));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load WhatsApp settings.");
+      if (!silent) setError(cause instanceof Error ? cause.message : "Could not load WhatsApp settings.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, []);
+  }, [isDemo]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
-    if (!session || session.connectionStatus === "connected") return;
-    const timer = window.setInterval(() => void load(), 2_500);
+    if (isDemo || !session || session.connectionStatus === "connected") return;
+    const timer = window.setInterval(() => void load(true), 2_500);
     return () => window.clearInterval(timer);
-  }, [load, session]);
+  }, [isDemo, load, session]);
 
   const startConnection = async () => {
+    if (isDemo) return;
     setConnecting(true);
     setError("");
     setSaved(false);
@@ -77,6 +102,10 @@ export function SettingsWhatsApp() {
   };
 
   const disconnect = async () => {
+    if (isDemo) {
+      setError("Demo workspace connections cannot be disconnected.");
+      return;
+    }
     setConnecting(true);
     setError("");
     try {
@@ -97,6 +126,12 @@ export function SettingsWhatsApp() {
   };
 
   const updateMonitoring = async (autoMonitorNewChats: boolean) => {
+    if (isDemo) {
+      setSession((prev) => (prev ? { ...prev, autoMonitorNewChats } : prev));
+      setSaved(true);
+      showSaved();
+      return;
+    }
     setSaving(true);
     setError("");
     setSaved(false);
@@ -110,6 +145,7 @@ export function SettingsWhatsApp() {
       if (!response.ok || !body.session) throw new Error(body.error || "Could not save WhatsApp settings.");
       setSession(body.session);
       setSaved(true);
+      showSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save WhatsApp settings.");
     } finally {

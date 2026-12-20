@@ -11,12 +11,21 @@ import { toast } from "@/components/base/toast/toast";
 import { DataTable, type StatusFilter } from "@/components/application/data-table/data-table";
 import { OrderDetail } from "@/components/orderable/order-detail";
 import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
-import type { Order, OrderStatus } from "@/lib/types";
+import type { Order, OrderStatus, Product } from "@/lib/types";
 
 const MANUAL_PAYMENT_OPTIONS = ["COD", "EasyPaisa", "JazzCash", "Bank Transfer", "Card"] as const;
 
-export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
+export function OrdersClient({
+  initialOrders,
+  initialProducts = [],
+  isDemo = false,
+}: {
+  initialOrders: Order[];
+  initialProducts?: Product[];
+  isDemo?: boolean;
+}) {
   const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [products] = useState<Product[]>(initialProducts);
   const [selected, setSelected] = useState<Order | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
@@ -30,11 +39,19 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("COD");
+  const [selectedProductId, setSelectedProductId] = useState<string>("custom");
   const [itemName, setItemName] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [variant, setVariant] = useState("");
 
+  const activeProducts = products.filter((p) => p.isActive);
+  const selectedProduct = activeProducts.find((p) => p.id === selectedProductId) ?? null;
+
   const refreshOrders = useCallback(async (silent = false) => {
+    if (isDemo) {
+      if (!silent) toast.success("Demo workspace", { description: "Sample orders are up to date." });
+      return;
+    }
     if (!silent) setRefreshing(true);
     try {
       const response = await fetch("/api/orders", { cache: "no-store" });
@@ -45,14 +62,15 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
     } finally {
       if (!silent) setRefreshing(false);
     }
-  }, []);
+  }, [isDemo]);
 
   useEffect(() => {
+    if (isDemo) return;
     const interval = window.setInterval(() => {
       void refreshOrders(true);
     }, 15_000);
     return () => window.clearInterval(interval);
-  }, [refreshOrders]);
+  }, [isDemo, refreshOrders]);
 
   const handleOrderUpdated = (updated: Order) => {
     setOrders((current) => current.map((item) => (item.id === updated.id ? updated : item)));
@@ -65,6 +83,16 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
   };
 
   const handleBulkUpdate = async (orderIds: string[], status: OrderStatus, rejectionReason?: string) => {
+    if (isDemo) {
+      const idSet = new Set(orderIds);
+      setOrders((current) =>
+        current.map((item) =>
+          idSet.has(item.id) ? { ...item, status, rejectionReason: rejectionReason ?? item.rejectionReason } : item,
+        ),
+      );
+      toast.success(`Updated ${orderIds.length} ${orderIds.length === 1 ? "order" : "orders"} (demo)`);
+      return;
+    }
     setBulkBusy(true);
     try {
       const response = await fetch("/api/orders/bulk", {
@@ -85,6 +113,44 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
 
   const handleCreateOrder = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isDemo) {
+      const qty = Math.max(1, Number.parseInt(quantity, 10) || 1);
+      const now = new Date().toISOString();
+      const demoOrder: Order = {
+        id: `demo-ord-${Date.now()}`,
+        conversationId: `demo-chat-${Date.now()}`,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        summary: `${qty} ${itemName.trim()}${deliveryAddress.trim() ? ` · delivery to ${deliveryAddress.trim()}` : ""}`,
+        status: deliveryAddress.trim() ? "pending" : "needs_information",
+        paymentMethod: paymentMethod || null,
+        confidence: 1,
+        receivedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        confirmedAt: null,
+        rejectedAt: null,
+        rejectionReason: null,
+        deliveryAddress: deliveryAddress.trim() || null,
+        missingInformation: deliveryAddress.trim() ? [] : ["Delivery address"],
+        suggestedReply: null,
+        items: [{ id: `demo-item-${Date.now()}`, productId: selectedProduct?.id ?? null, itemName: itemName.trim(), quantity: qty, variant: variant.trim() || null, notes: null }],
+        messages: [],
+        events: [{ id: `demo-event-${Date.now()}`, eventType: "created", description: "Manual order created in demo", createdAt: now }],
+      };
+      setOrders((current) => [demoOrder, ...current]);
+      setCustomerName("");
+      setCustomerPhone("");
+      setDeliveryAddress("");
+      setSelectedProductId("custom");
+      setItemName("");
+      setQuantity("1");
+      setVariant("");
+      setCreateOpen(false);
+      setSelected(demoOrder);
+      toast.success("Sample order added (demo)");
+      return;
+    }
     setCreating(true);
     setCreateError(null);
     try {
@@ -98,6 +164,7 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
           paymentMethod: paymentMethod || null,
           items: [
             {
+              productId: selectedProduct?.id ?? null,
               itemName: itemName.trim(),
               quantity: Math.max(1, Number.parseInt(quantity, 10) || 1),
               variant: variant.trim() || null,
@@ -115,6 +182,7 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
       setCustomerName("");
       setCustomerPhone("");
       setDeliveryAddress("");
+      setSelectedProductId("custom");
       setItemName("");
       setQuantity("1");
       setVariant("");
@@ -152,9 +220,11 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
           >
             {refreshing ? "Refreshing…" : "Refresh"}
           </Button>
-          <ButtonLink href={exportUrl} variant="secondary" leadingIcon={RiDownloadLine}>
-            Export CSV
-          </ButtonLink>
+          {!isDemo && (
+            <ButtonLink href={exportUrl} download variant="secondary" leadingIcon={RiDownloadLine}>
+              Export CSV
+            </ButtonLink>
+          )}
           <Button leadingIcon={RiAddLine} onClick={() => setCreateOpen(true)}>
             Add order
           </Button>
@@ -175,6 +245,8 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
           <OrderDetail
             key={selected.id}
             order={selected}
+            products={activeProducts}
+            isDemo={isDemo}
             onClose={() => setSelected(null)}
             onOrderUpdated={handleOrderUpdated}
             onOrderDeleted={handleOrderDeleted}
@@ -207,6 +279,38 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
                   isRequired
                 />
               </div>
+              {activeProducts.length > 0 && (
+                <Select
+                  label="Select from catalog"
+                  selectedKey={selectedProductId}
+                  onSelectionChange={(key) => {
+                    const nextId = String(key);
+                    setSelectedProductId(nextId);
+                    if (nextId === "custom") {
+                      setItemName("");
+                      setVariant("");
+                    } else {
+                      const prod = activeProducts.find((p) => p.id === nextId);
+                      if (prod) {
+                        setItemName(prod.name);
+                        setVariant(prod.variants[0] ?? "");
+                      }
+                    }
+                  }}
+                  className="w-full"
+                  triggerClassName="w-full justify-between"
+                >
+                  <SelectItem key="custom" id="custom">
+                    Custom item
+                  </SelectItem>
+                  {activeProducts.map((product) => (
+                    <SelectItem key={product.id} id={product.id}>
+                      {product.name}
+                      {product.price !== null ? ` · PKR ${product.price}` : ""}
+                    </SelectItem>
+                  ))}
+                </Select>
+              )}
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_84px_minmax(0,1fr)]">
                 <Input
                   label="Item"

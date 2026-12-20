@@ -9,10 +9,8 @@ import {
   RiInboxArchiveLine,
   RiPulseLine,
   RiRefreshLine,
-  RiSparklingLine,
   RiShoppingBag3Line,
   RiWallet3Line,
-  RiWhatsappLine,
 } from "@remixicon/react";
 import { Chip } from "@/components/base/badges/chip";
 import { Counter } from "@/components/base/badges/counter";
@@ -25,7 +23,7 @@ import { Slider } from "@/components/base/slider/slider";
 import { toast } from "@/components/base/toast/toast";
 import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
 import { OrderDetail } from "@/components/orderable/order-detail";
-import { OrderStatusChip, WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
+import { OrderStatusChip } from "@/components/orderable/order-status-chip";
 import type { Activity, DashboardPayload, Order, OrderStatus } from "@/lib/types";
 import { cx } from "@/utils/cx";
 
@@ -47,10 +45,6 @@ function formatTime(value: string) {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(value));
-}
-
-function formatPercent(value: number) {
-  return `${Math.round(value * 100)}%`;
 }
 
 function getGreeting(firstName: string): string {
@@ -111,9 +105,11 @@ function MetricBar({
 export function OverviewClient({
   initialData,
   sellerName,
+  isDemo = false,
 }: {
   initialData: DashboardPayload;
   sellerName: string;
+  isDemo?: boolean;
 }) {
   const [data, setData] = useState<DashboardPayload>(initialData);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -125,6 +121,10 @@ export function OverviewClient({
   const firstName = sellerName.trim().split(/\s+/)[0] || "there";
 
   const refreshDashboard = useCallback(async (notify = false) => {
+    if (isDemo) {
+      if (notify) toast.success("Demo workspace", { description: "Sample order data is up to date." });
+      return;
+    }
     if (notify) setRefreshing(true);
     try {
       const response = await fetch("/api/dashboard", { cache: "no-store" });
@@ -139,14 +139,15 @@ export function OverviewClient({
     } finally {
       if (notify) setRefreshing(false);
     }
-  }, []);
+  }, [isDemo]);
 
   useEffect(() => {
+    if (isDemo) return;
     const interval = window.setInterval(() => {
       void refreshDashboard();
     }, 15_000);
     return () => window.clearInterval(interval);
-  }, [refreshDashboard]);
+  }, [isDemo, refreshDashboard]);
 
   const recentOrders = useMemo(
     () =>
@@ -193,7 +194,6 @@ export function OverviewClient({
   };
 
   const wa = data.whatsapp;
-  const confidence = data.analytics.confidence;
   const statusRows: Array<{ status: OrderStatus; label: string; count: number }> = [
     { status: "pending", label: "Pending review", count: data.stats.pending },
     { status: "needs_information", label: "Needs information", count: data.stats.needsInformation },
@@ -330,7 +330,7 @@ export function OverviewClient({
               dismissible={false}
               title={`${data.stats.pending + data.stats.needsInformation} order${data.stats.pending + data.stats.needsInformation === 1 ? "" : "s"} need your attention`}
               description="Review pending orders and follow up on missing delivery details from your inbox."
-              actions={[{ label: "Review orders", variant: "primary", onClick: () => router.push("/orders") }]}
+              actions={[{ label: "Review orders", variant: "primary", onClick: () => router.push(isDemo ? "/demo/orders" : "/orders") }]}
             />
           )}
           {wa.connectionStatus !== "connected" && (
@@ -343,7 +343,7 @@ export function OverviewClient({
                   ? "Your pairing session is ready. Finish linking the device to start receiving orders."
                   : "Link your business WhatsApp to turn incoming messages into reviewable orders."
               }
-              actions={[{ label: "Open WhatsApp setup", variant: "secondary", onClick: () => router.push("/?settings=whatsapp") }]}
+              actions={[{ label: "Open WhatsApp setup", variant: "secondary", onClick: () => window.dispatchEvent(new CustomEvent("orderable:open-settings", { detail: "whatsapp" })) }]}
             />
           )}
         </div>
@@ -500,125 +500,6 @@ export function OverviewClient({
               </div>
             </>
           )}
-        </div>
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-3">
-        <div className={PANEL_CLASS}>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <RiSparklingLine className="size-5 text-foreground-icon-secondary" aria-hidden />
-                <h2 className="text-title-2-medium text-text-primary">AI extraction quality</h2>
-              </div>
-              <p className="mt-1 text-body-2-regular text-text-secondary">Confidence across captured orders</p>
-            </div>
-            <Chip variant="subtle" color={confidence.average >= 0.8 ? "lime" : "neutral"}>
-              {formatPercent(confidence.average)} avg
-            </Chip>
-          </div>
-          <div className="mt-6 flex items-end gap-3">
-            <p className="text-display-3-medium tabular-nums text-text-primary">{formatPercent(confidence.average)}</p>
-            <p className="pb-1 text-body-2-regular text-text-secondary">average confidence</p>
-          </div>
-          <div className="mt-6 grid grid-cols-3 gap-2">
-            {[
-              { label: "High", value: confidence.high, color: "text-state-success-text" },
-              { label: "Medium", value: confidence.medium, color: "text-status-orange-text" },
-              { label: "Low", value: confidence.low, color: "text-status-rose-text" },
-            ].map((bucket) => (
-              <div key={bucket.label} className="rounded-2lg bg-background-inner-default p-3">
-                <p className={cx("text-title-3-semibold tabular-nums", bucket.color)}>{bucket.value}</p>
-                <p className="mt-1 text-caption-1-regular text-text-secondary">{bucket.label}</p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 text-body-2-regular text-text-secondary">
-            {confidence.lowCount > 0
-              ? `${confidence.lowCount} ${confidence.lowCount === 1 ? "order needs" : "orders need"} a closer look.`
-              : "No low-confidence orders need a closer look."}
-          </p>
-        </div>
-
-        <div className={PANEL_CLASS}>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <RiWhatsappLine className="size-5 text-foreground-icon-secondary" aria-hidden />
-                <h2 className="text-title-2-medium text-text-primary">WhatsApp health</h2>
-              </div>
-              <p className="mt-1 text-body-2-regular text-text-secondary">Your live order source connection</p>
-            </div>
-            <WhatsAppStatusChip status={wa.connectionStatus} />
-          </div>
-          <div className="mt-6 flex items-center gap-3 rounded-2lg bg-background-inner-default p-3.5">
-            <span
-              className={cx(
-                "size-2.5 shrink-0 rounded-full",
-                wa.connectionStatus === "connected"
-                  ? "bg-state-success-text"
-                  : wa.connectionStatus === "qr_ready" || wa.connectionStatus === "connecting"
-                    ? "bg-accent-500"
-                    : "bg-foreground-icon-tertiary",
-              )}
-            />
-            <div className="min-w-0">
-              <p className="truncate text-body-medium text-text-primary">
-                {wa.connectionStatus === "connected"
-                  ? wa.displayName || wa.phoneNumber || "WhatsApp connected"
-                  : wa.connectionStatus === "qr_ready"
-                    ? "Pairing ready to scan"
-                    : "No WhatsApp account linked"}
-              </p>
-              <p className="truncate text-body-2-regular text-text-secondary">
-                {wa.connectionStatus === "connected"
-                  ? `${wa.phoneNumber ?? "Linked"} · ${wa.monitoredChatsCount} monitored chat${wa.monitoredChatsCount === 1 ? "" : "s"}`
-                  : "Link your business WhatsApp to detect incoming orders."}
-              </p>
-            </div>
-          </div>
-          <ButtonLink
-            href="/?settings=whatsapp"
-            className="mt-4 w-full"
-            variant={wa.connectionStatus === "connected" ? "secondary" : "primary"}
-            leadingIcon={RiWhatsappLine}
-          >
-            {wa.connectionStatus === "connected" ? "Manage WhatsApp & chats" : "Connect WhatsApp"}
-          </ButtonLink>
-        </div>
-
-        <div className={PANEL_CLASS}>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <RiInboxArchiveLine className="size-5 text-foreground-icon-secondary" aria-hidden />
-                <h2 className="text-title-2-medium text-text-primary">Needs attention</h2>
-              </div>
-              <p className="mt-1 text-body-2-regular text-text-secondary">The next decisions in your inbox</p>
-            </div>
-            <Counter color={data.stats.pending + data.stats.needsInformation > 0 ? "primary" : "neutral"}>
-              {data.stats.pending + data.stats.needsInformation}
-            </Counter>
-          </div>
-          <div className="mt-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3 rounded-2lg bg-background-inner-default p-3">
-              <div>
-                <p className="text-body-2-medium text-text-primary">Pending review</p>
-                <p className="mt-0.5 text-caption-1-regular text-text-tertiary">Ready for your decision</p>
-              </div>
-              <span className="text-title-3-semibold tabular-nums text-text-primary">{data.stats.pending}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-2lg bg-background-inner-default p-3">
-              <div>
-                <p className="text-body-2-medium text-text-primary">Missing information</p>
-                <p className="mt-0.5 text-caption-1-regular text-text-tertiary">Follow up with the customer</p>
-              </div>
-              <span className="text-title-3-semibold tabular-nums text-text-primary">{data.stats.needsInformation}</span>
-            </div>
-          </div>
-          <p className="mt-4 text-body-2-regular text-text-secondary">
-            Open Orders from the sidebar to review the queue.
-          </p>
         </div>
       </section>
 

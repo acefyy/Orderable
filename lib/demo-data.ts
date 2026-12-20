@@ -1,4 +1,5 @@
-import type { Order } from "@/lib/types";
+import type { DashboardPayload, Order, Product, ProductWithStats } from "@/lib/types";
+import { computeProductsWithStats } from "@/lib/products-stats";
 
 export type DemoView = "overview" | "orders" | "whatsapp";
 
@@ -11,7 +12,7 @@ export const DEMO_ORDERS: Order[] = [
     summary: "2 linen kurta sets · delivery to Gulberg, Lahore",
     status: "pending",
     paymentMethod: "Cash on delivery",
-    confidence: 96,
+    confidence: 0.96,
     receivedAt: "2026-12-18T10:42:00.000Z",
     createdAt: "2026-12-18T10:42:00.000Z",
     updatedAt: "2026-12-18T10:42:00.000Z",
@@ -38,7 +39,7 @@ export const DEMO_ORDERS: Order[] = [
     summary: "1 Everyday Tote · delivery area missing",
     status: "needs_information",
     paymentMethod: "Bank transfer",
-    confidence: 88,
+    confidence: 0.88,
     receivedAt: "2026-12-18T09:16:00.000Z",
     createdAt: "2026-12-18T09:16:00.000Z",
     updatedAt: "2026-12-18T09:16:00.000Z",
@@ -60,7 +61,7 @@ export const DEMO_ORDERS: Order[] = [
     summary: "1 ceramic serving bowl · delivery to DHA, Karachi",
     status: "confirmed",
     paymentMethod: "Cash on delivery",
-    confidence: 99,
+    confidence: 0.99,
     receivedAt: "2026-12-17T16:28:00.000Z",
     createdAt: "2026-12-17T16:28:00.000Z",
     updatedAt: "2026-12-17T16:35:00.000Z",
@@ -82,7 +83,7 @@ export const DEMO_ORDERS: Order[] = [
     summary: "3 botanical candles · delivery to Islamabad",
     status: "pending",
     paymentMethod: "Cash on delivery",
-    confidence: 93,
+    confidence: 0.93,
     receivedAt: "2026-12-17T14:07:00.000Z",
     createdAt: "2026-12-17T14:07:00.000Z",
     updatedAt: "2026-12-17T14:07:00.000Z",
@@ -115,3 +116,134 @@ export const DEMO_WEEKLY_ORDERS = [
   { label: "Wed", count: 9 },
   { label: "Thu", count: 5 },
 ];
+
+export const DEMO_PRODUCTS: Product[] = [
+  {
+    id: "demo-prod-1",
+    name: "Linen kurta set",
+    sku: "LKS-001",
+    category: "Apparel",
+    price: 4800,
+    stock: 24,
+    variants: ["Sand · Medium", "Sand · Large", "Ivory · Small", "Olive · Medium"],
+    description: "Two-piece breathable summer linen kurta set.",
+    isActive: true,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    updatedAt: "2026-12-18T10:00:00.000Z",
+  },
+  {
+    id: "demo-prod-2",
+    name: "Everyday Tote",
+    sku: "EVT-004",
+    category: "Bags",
+    price: 3200,
+    stock: 14,
+    variants: ["Olive", "Charcoal", "Sand"],
+    description: "Heavyweight canvas tote with interior pocket.",
+    isActive: true,
+    createdAt: "2026-12-02T10:00:00.000Z",
+    updatedAt: "2026-12-18T10:00:00.000Z",
+  },
+  {
+    id: "demo-prod-3",
+    name: "Ceramic serving bowl",
+    sku: "CSB-012",
+    category: "Home",
+    price: 2600,
+    stock: 9,
+    variants: ["Cloud white", "Speckled clay"],
+    description: "Hand-glazed stoneware serving bowl.",
+    isActive: true,
+    createdAt: "2026-12-04T10:00:00.000Z",
+    updatedAt: "2026-12-17T10:00:00.000Z",
+  },
+  {
+    id: "demo-prod-4",
+    name: "Botanical candle",
+    sku: "BTC-009",
+    category: "Home",
+    price: 1450,
+    stock: 42,
+    variants: ["Cedar & fig", "Bergamot & sage", "Amber & oud"],
+    description: "Soy wax candle poured in small batches.",
+    isActive: true,
+    createdAt: "2026-12-05T10:00:00.000Z",
+    updatedAt: "2026-12-17T10:00:00.000Z",
+  },
+];
+
+export function getDemoProductsWithStats(): ProductWithStats[] {
+  return computeProductsWithStats(DEMO_PRODUCTS, DEMO_ORDERS);
+}
+
+export function getDemoDashboardData(): DashboardPayload {
+  return {
+    stats: DEMO_STATS,
+    dailyActivity: DEMO_WEEKLY_ORDERS.map((point, index) => ({
+      date: `2026-12-${12 + index}`,
+      label: point.label,
+      count: point.count,
+    })),
+    analytics: {
+      periodOrderCount: 44,
+      topItems: [
+        { itemName: "Botanical candle", units: 14, orderCount: 5 },
+        { itemName: "Linen kurta set", units: 9, orderCount: 6 },
+        { itemName: "Everyday Tote", units: 7, orderCount: 5 },
+        { itemName: "Ceramic serving bowl", units: 4, orderCount: 4 },
+      ],
+      paymentMethods: [
+        { method: "Cash on delivery", count: 18, share: 0.64 },
+        { method: "Bank transfer", count: 6, share: 0.21 },
+        { method: "EasyPaisa", count: 4, share: 0.15 },
+      ],
+      confidence: {
+        average: 0.94,
+        high: 22,
+        medium: 5,
+        low: 1,
+        lowCount: 1,
+      },
+    },
+    orders: DEMO_ORDERS,
+    activities: [
+      {
+        id: "demo-act-1",
+        orderId: "demo-ord-1048",
+        type: "detected",
+        title: "New order detected",
+        description: "Ayesha Khan · 2 linen kurta sets",
+        timestamp: "2026-12-18T10:42:00.000Z",
+      },
+      {
+        id: "demo-act-2",
+        orderId: "demo-ord-1047",
+        type: "missing",
+        title: "Information needed",
+        description: "Hamza Raza · Delivery address is missing",
+        timestamp: "2026-12-18T09:16:00.000Z",
+      },
+      {
+        id: "demo-act-3",
+        orderId: "demo-ord-1046",
+        type: "confirmed",
+        title: "Order confirmed",
+        description: "Mariam Ali · 1 ceramic serving bowl",
+        timestamp: "2026-12-17T16:35:00.000Z",
+      },
+    ],
+    whatsapp: {
+      id: "demo-wa",
+      connectionStatus: "connected",
+      phoneNumber: "+92 300 000 0000",
+      displayName: "Sample Boutique",
+      qrCode: null,
+      pairingCode: null,
+      lastError: null,
+      autoMonitorNewChats: true,
+      lastConnectedAt: "2026-12-18T10:00:00.000Z",
+      monitoredChatsCount: 12,
+      totalChatsCount: 15,
+    },
+  };
+}

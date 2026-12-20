@@ -1,11 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { RiArrowRightLine, RiLinkUnlinkM, RiWhatsappLine } from "@remixicon/react";
+import { RiLinkUnlinkM, RiWhatsappLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { SettingsCard } from "./settings-rows";
 import type { WhatsAppSessionInfo } from "@/lib/types";
+
+const DEMO_WHATSAPP_SESSION: WhatsAppSessionInfo = {
+  id: "demo-wa",
+  phoneNumber: "+92 300 000 0000",
+  displayName: "Sample Boutique",
+  connectionStatus: "connected",
+  qrCode: null,
+  pairingCode: null,
+  autoMonitorNewChats: true,
+  lastConnectedAt: "2026-12-18T10:00:00.000Z",
+  lastError: null,
+  monitoredChatsCount: 12,
+  totalChatsCount: 15,
+};
 
 export function SettingsProfile({ onSaved }: { onSaved?: () => void } = {}) {
   const [session, setSession] = useState<WhatsAppSessionInfo | null>(null);
@@ -14,7 +27,14 @@ export function SettingsProfile({ onSaved }: { onSaved?: () => void } = {}) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const isDemo = typeof window !== "undefined" && window.location.pathname.startsWith("/demo");
+
   const load = useCallback(async () => {
+    if (isDemo) {
+      setSession(DEMO_WHATSAPP_SESSION);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const response = await fetch("/api/whatsapp/status", { cache: "no-store" });
@@ -26,13 +46,17 @@ export function SettingsProfile({ onSaved }: { onSaved?: () => void } = {}) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isDemo]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const disconnect = async () => {
+    if (isDemo) {
+      setMessage("Demo workspace connections cannot be disconnected.");
+      return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -73,9 +97,6 @@ export function SettingsProfile({ onSaved }: { onSaved?: () => void } = {}) {
           {session?.displayName && <p className="mt-1 text-body-2-regular text-text-secondary">{session.displayName}</p>}
         </div>
         <div className="flex flex-wrap gap-3">
-          <Link href="/whatsapp" className="inline-flex items-center gap-2 rounded-lg bg-accent-600 px-3 py-2 text-body-2-medium text-white hover:bg-accent-700">
-            Manage WhatsApp <RiArrowRightLine className="size-4" aria-hidden />
-          </Link>
           <Button variant="secondary" size="small" leadingIcon={RiLinkUnlinkM} onClick={() => void disconnect()} disabled={busy || loading || !connected}>
             {busy ? "Disconnecting…" : "Disconnect WhatsApp"}
           </Button>

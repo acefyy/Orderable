@@ -9,6 +9,7 @@ import {
   orderEvents,
   orderItems,
   orders,
+  products,
   user,
   whatsappSessions,
 } from "@/lib/db/schema";
@@ -22,6 +23,8 @@ import type {
   Order,
   OrderItem,
   OrderStatus,
+  Product,
+  ProductWithStats,
   WhatsAppSessionInfo,
 } from "@/lib/types";
 
@@ -111,6 +114,7 @@ async function hydrateOrders(userId: string, rows: (typeof orders.$inferSelect)[
     const list = itemsByOrder.get(item.orderId) ?? [];
     list.push({
       id: item.id,
+      productId: item.productId,
       itemName: item.itemName,
       quantity: item.quantity,
       variant: item.variant,
@@ -509,6 +513,7 @@ export async function getOrderById(userId: string, id: string): Promise<Order | 
 }
 
 export type OrderItemInput = {
+  productId?: string | null;
   itemName: string;
   quantity: number;
   variant?: string | null;
@@ -601,6 +606,7 @@ export async function createManualOrder(userId: string, input: CreateManualOrder
     await database.insert(orderItems).values(
       input.items.map((item) => ({
         orderId: createdOrder.id,
+        productId: item.productId ?? null,
         itemName: item.itemName.trim(),
         quantity: Math.max(1, Math.round(item.quantity)),
         variant: item.variant?.trim() || null,
@@ -696,6 +702,7 @@ export async function updateOrder(
       await database.insert(orderItems).values(
         input.items.map((item) => ({
           orderId,
+          productId: item.productId ?? null,
           itemName: item.itemName.trim(),
           quantity: Math.max(1, Math.round(item.quantity)),
           variant: item.variant?.trim() || null,
@@ -840,6 +847,172 @@ function escapeCsvCell(value: string | number | null | undefined): string {
     return `"${text.replace(/"/g, '""')}"`;
   }
   return text;
+}
+
+export async function getProducts(userId: string): Promise<Product[]> {
+  const database = requireDb();
+  const rows = await database
+    .select()
+    .from(products)
+    .where(eq(products.userId, userId))
+    .orderBy(desc(products.createdAt));
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    sku: row.sku ?? null,
+    category: row.category ?? null,
+    price: row.price ?? null,
+    stock: row.stock ?? null,
+    variants: row.variants ?? [],
+    description: row.description ?? null,
+    isActive: row.isActive,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }));
+}
+
+export async function getProductsWithStats(userId: string): Promise<ProductWithStats[]> {
+  const database = requireDb();
+  const [productList, itemRows] = await Promise.all([
+    getProducts(userId),
+    database
+      .select({
+        orderId: orders.id,
+        status: orders.status,
+        productId: orderItems.productId,
+        itemName: orderItems.itemName,
+        quantity: orderItems.quantity,
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(eq(orders.userId, userId)),
+  ]);
+
+  return productList.map((product) => {
+    const normalizedName = product.name.trim().toLowerCase();
+    let totalUnitsOrdered = 0;
+    let confirmedUnits = 0;
+    const matchedOrderIds = new Set<string>();
+
+    for (const row of itemRows) {
+      if (row.status === "rejected") continue;
+      const matchesId = row.productId && row.productId === product.id;
+      const matchesName = row.itemName.trim().toLowerCase() === normalizedName;
+      if (matchesId || matchesName) {
+        totalUnitsOrdered += row.quantity;
+        if (row.status === "confirmed") {
+          confirmedUnits += row.quantity;
+        }
+        matchedOrderIds.add(row.orderId);
+      }
+    }
+
+    return {
+      ...product,
+      totalUnitsOrdered,
+      confirmedUnits,
+      orderCount: matchedOrderIds.size,
+      revenue: totalUnitsOrdered * (product.price ?? 0),
+    };
+  });
+}
+
+export type CreateProductInput = {
+  name: string;
+  sku?: string | null;
+  category?: string | null;
+  price?: number | null;
+  stock?: number | null;
+  variants?: string[];
+  description?: string | null;
+  isActive?: boolean;
+};
+
+export async function createProduct(userId: string, input: CreateProductInput): Promise<Product> {
+  const database = requireDb();
+  const [created] = await database
+    .insert(products)
+    .values({
+      userId,
+      name: input.name.trim(),
+      sku: input.sku?.trim() || null,
+      category: input.category?.trim() || null,
+      price: input.price ?? null,
+      stock: input.stock ?? null,
+      variants: (input.variants ?? []).map((v) => v.trim()).filter(Boolean),
+      description: input.description?.trim() || null,
+      isActive: input.isActive ?? true,
+    })
+    .returning();
+
+  return {
+    id: created.id,
+    name: created.name,
+    sku: created.sku ?? null,
+    category: created.category ?? null,
+    price: created.price ?? null,
+    stock: created.stock ?? null,
+    variants: created.variants ?? [],
+    description: created.description ?? null,
+    isActive: created.isActive,
+    createdAt: created.createdAt.toISOString(),
+    updatedAt: created.updatedAt.toISOString(),
+  };
+}
+
+export type UpdateProductInput = Partial<CreateProductInput>;
+
+export async function updateProduct(
+  userId: string,
+  productId: string,
+  input: UpdateProductInput,
+): Promise<Product | null> {
+  const database = requireDb();
+  const values: Partial<typeof products.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+  if (input.name !== undefined) values.name = input.name.trim();
+  if (input.sku !== undefined) values.sku = input.sku?.trim() || null;
+  if (input.category !== undefined) values.category = input.category?.trim() || null;
+  if (input.price !== undefined) values.price = input.price ?? null;
+  if (input.stock !== undefined) values.stock = input.stock ?? null;
+  if (input.variants !== undefined) {
+    values.variants = input.variants.map((v) => v.trim()).filter(Boolean);
+  }
+  if (input.description !== undefined) values.description = input.description?.trim() || null;
+  if (input.isActive !== undefined) values.isActive = input.isActive;
+
+  const [updated] = await database
+    .update(products)
+    .set(values)
+    .where(and(eq(products.userId, userId), eq(products.id, productId)))
+    .returning();
+
+  if (!updated) return null;
+  return {
+    id: updated.id,
+    name: updated.name,
+    sku: updated.sku ?? null,
+    category: updated.category ?? null,
+    price: updated.price ?? null,
+    stock: updated.stock ?? null,
+    variants: updated.variants ?? [],
+    description: updated.description ?? null,
+    isActive: updated.isActive,
+    createdAt: updated.createdAt.toISOString(),
+    updatedAt: updated.updatedAt.toISOString(),
+  };
+}
+
+export async function deleteProduct(userId: string, productId: string): Promise<boolean> {
+  const database = requireDb();
+  const deleted = await database
+    .delete(products)
+    .where(and(eq(products.userId, userId), eq(products.id, productId)))
+    .returning({ id: products.id });
+
+  return deleted.length > 0;
 }
 
 export function ordersToCsv(orderList: Order[]): string {

@@ -20,7 +20,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { toast } from "@/components/base/toast/toast";
 import { DrawerBody, DrawerFooter, DrawerHeader } from "@/components/base/drawer/drawer";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
-import type { Order, OrderStatus } from "@/lib/types";
+import type { Order, OrderStatus, Product } from "@/lib/types";
 import { cx } from "@/utils/cx";
 
 const PAYMENT_OPTIONS = [
@@ -34,6 +34,7 @@ const PAYMENT_OPTIONS = [
 
 type EditableItem = {
   id: string;
+  productId: string | null;
   itemName: string;
   quantity: string;
   variant: string;
@@ -58,11 +59,15 @@ function buildWhatsAppUrl(phone: string, text?: string | null): string | null {
 
 export function OrderDetail({
   order,
+  products = [],
+  isDemo = false,
   onClose,
   onOrderUpdated,
   onOrderDeleted,
 }: {
   order: Order;
+  products?: Product[];
+  isDemo?: boolean;
   onClose: () => void;
   onOrderUpdated?: (order: Order) => void;
   onOrderDeleted?: (orderId: string) => void;
@@ -79,6 +84,7 @@ export function OrderDetail({
   const [items, setItems] = useState<EditableItem[]>(
     order.items.map((item) => ({
       id: item.id,
+      productId: item.productId ?? null,
       itemName: item.itemName,
       quantity: String(item.quantity),
       variant: item.variant ?? "",
@@ -98,6 +104,7 @@ export function OrderDetail({
     items
       .filter((item) => item.itemName.trim().length > 0)
       .map((item) => ({
+        productId: item.productId,
         itemName: item.itemName.trim(),
         quantity: Math.max(1, Number.parseInt(item.quantity, 10) || 1),
         variant: item.variant.trim() || null,
@@ -105,6 +112,28 @@ export function OrderDetail({
       }));
 
   const saveOrder = async (nextStatus?: OrderStatus, reasonOverride?: string | null) => {
+    if (isDemo) {
+      const updatedOrder: Order = {
+        ...order,
+        status: nextStatus ?? order.status,
+        customerName: customerName.trim() || order.customerName,
+        customerPhone: customerPhone.trim() || order.customerPhone,
+        deliveryAddress: address.trim() || null,
+        paymentMethod: paymentMethod || null,
+        summary: summary.trim() || order.summary,
+        missingInformation: nextStatus === "confirmed" ? [] : missingInformation,
+        rejectionReason: reasonOverride !== undefined ? reasonOverride : order.rejectionReason,
+        items: normalizedItems().map((item, idx) => ({
+          id: items[idx]?.id ?? `demo-item-${idx}`,
+          ...item,
+        })),
+        updatedAt: new Date().toISOString(),
+      };
+      onOrderUpdated?.(updatedOrder);
+      setRejecting(false);
+      toast.success("Order updated (demo)");
+      return;
+    }
     const actionKey = nextStatus ?? "save";
     setBusyAction(actionKey);
     setError(null);
@@ -145,6 +174,7 @@ export function OrderDetail({
       setItems(
         body.order.items.map((item) => ({
           id: item.id,
+          productId: item.productId ?? null,
           itemName: item.itemName,
           quantity: String(item.quantity),
           variant: item.variant ?? "",
@@ -171,6 +201,12 @@ export function OrderDetail({
   };
 
   const handleDelete = async () => {
+    if (isDemo) {
+      onOrderDeleted?.(order.id);
+      onClose();
+      toast.success("Order deleted (demo)");
+      return;
+    }
     setDeleteError(null);
     try {
       const response = await fetch(`/api/orders/${encodeURIComponent(order.id)}`, {
@@ -215,8 +251,31 @@ export function OrderDetail({
   const addItem = () => {
     setItems((current) => [
       ...current,
-      { id: `new_${Date.now()}`, itemName: "", quantity: "1", variant: "", notes: "" },
+      { id: `new_${Date.now()}`, productId: null, itemName: "", quantity: "1", variant: "", notes: "" },
     ]);
+  };
+
+  const selectProductForItem = (itemId: string, productId: string) => {
+    if (productId === "custom") {
+      setItems((current) =>
+        current.map((item) => (item.id === itemId ? { ...item, productId: null } : item)),
+      );
+      return;
+    }
+    const product = products.find((p) => p.id === productId);
+    if (!product) return;
+    setItems((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              productId: product.id,
+              itemName: product.name,
+              variant: item.variant || product.variants[0] || "",
+            }
+          : item,
+      ),
+    );
   };
 
   const updateItem = (id: string, field: keyof EditableItem, value: string) => {
@@ -390,35 +449,55 @@ export function OrderDetail({
                 {items.map((item) => (
                   <div
                     key={item.id}
-                    className="grid gap-2 rounded-2lg border border-border-button-default bg-background-secondary-default p-3 sm:grid-cols-[minmax(0,1.4fr)_72px_minmax(0,1fr)_auto]"
+                    className="flex flex-col gap-2 rounded-2lg border border-border-button-default bg-background-secondary-default p-3"
                   >
-                    <Input
-                      aria-label="Item name"
-                      placeholder="Item name"
-                      value={item.itemName}
-                      onChange={(value) => updateItem(item.id, "itemName", value)}
-                    />
-                    <Input
-                      aria-label="Quantity"
-                      type="number"
-                      inputMode="numeric"
-                      value={item.quantity}
-                      onChange={(value) => updateItem(item.id, "quantity", value)}
-                    />
-                    <Input
-                      aria-label="Variant or size"
-                      placeholder="Size / color"
-                      value={item.variant}
-                      onChange={(value) => updateItem(item.id, "variant", value)}
-                    />
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      iconOnly
-                      leadingIcon={RiDeleteBinLine}
-                      aria-label="Remove item"
-                      onClick={() => removeItem(item.id)}
-                    />
+                    {products.length > 0 && (
+                      <Select
+                        aria-label="Select product from catalog"
+                        selectedKey={item.productId ?? "custom"}
+                        onSelectionChange={(key) => selectProductForItem(item.id, String(key))}
+                        className="w-full"
+                        triggerClassName="w-full justify-between"
+                      >
+                        <SelectItem key="custom" id="custom">
+                          Custom item
+                        </SelectItem>
+                        {products.map((product) => (
+                          <SelectItem key={product.id} id={product.id}>
+                            {product.name}
+                          </SelectItem>
+                        ))}
+                      </Select>
+                    )}
+                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_72px_minmax(0,1fr)_auto]">
+                      <Input
+                        aria-label="Item name"
+                        placeholder="Item name"
+                        value={item.itemName}
+                        onChange={(value) => updateItem(item.id, "itemName", value)}
+                      />
+                      <Input
+                        aria-label="Quantity"
+                        type="number"
+                        inputMode="numeric"
+                        value={item.quantity}
+                        onChange={(value) => updateItem(item.id, "quantity", value)}
+                      />
+                      <Input
+                        aria-label="Variant or size"
+                        placeholder="Size / color"
+                        value={item.variant}
+                        onChange={(value) => updateItem(item.id, "variant", value)}
+                      />
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        iconOnly
+                        leadingIcon={RiDeleteBinLine}
+                        aria-label="Remove item"
+                        onClick={() => removeItem(item.id)}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
