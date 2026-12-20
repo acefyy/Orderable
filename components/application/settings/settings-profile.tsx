@@ -1,175 +1,85 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { RiArrowRightLine, RiLinkUnlinkM, RiWhatsappLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
-import { Input } from "@/components/base/input/input";
 import { SettingsCard } from "./settings-rows";
-
-async function readError(response: Response, fallback: string): Promise<string> {
-  const body = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
-  return body.message || body.error || fallback;
-}
+import type { WhatsAppSessionInfo } from "@/lib/types";
 
 export function SettingsProfile({ onSaved }: { onSaved?: () => void } = {}) {
-  const router = useRouter();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [emailConfigured, setEmailConfigured] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [deletePassword, setDeletePassword] = useState("");
-  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [session, setSession] = useState<WhatsAppSessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
-  const loadProfile = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [profileResponse, emailResponse] = await Promise.all([
-        fetch("/api/account/profile", { cache: "no-store" }),
-        fetch("/api/account/email-status", { cache: "no-store" }),
-      ]);
-      if (!profileResponse.ok) throw new Error(await readError(profileResponse, "Could not load your profile."));
-      const data = (await profileResponse.json()) as {
-        user: { name: string; email: string; emailVerified: boolean };
-      };
-      setName(data.user.name);
-      setEmail(data.user.email);
-      setEmailVerified(data.user.emailVerified);
-      if (emailResponse.ok) {
-        const status = (await emailResponse.json()) as { configured: boolean };
-        setEmailConfigured(status.configured);
-      }
+      const response = await fetch("/api/whatsapp/status", { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load the WhatsApp connection.");
+      const data = (await response.json()) as { session: WhatsAppSessionInfo };
+      setSession(data.session);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load your profile.");
+      setError(cause instanceof Error ? cause.message : "Could not load the WhatsApp connection.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
+    void load();
+  }, [load]);
 
-  const runAction = async (action: () => Promise<void>, success: string) => {
+  const disconnect = async () => {
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      await action();
-      setMessage(success);
+      const response = await fetch("/api/whatsapp/disconnect", { method: "POST" });
+      if (!response.ok) throw new Error("WhatsApp could not be disconnected.");
+      setMessage("WhatsApp disconnected. Reconnect it whenever you are ready.");
+      await load();
       onSaved?.();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The request could not be completed.");
+      setError(cause instanceof Error ? cause.message : "WhatsApp could not be disconnected.");
     } finally {
       setBusy(false);
     }
   };
 
-  const saveName = () => runAction(async () => {
-    const response = await fetch("/api/account/profile", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    if (!response.ok) throw new Error(await readError(response, "Could not update your name."));
-    const data = (await response.json()) as { user: { name: string } };
-    setName(data.user.name);
-    router.refresh();
-  }, "Name saved.");
-
-  const changePassword = () => runAction(async () => {
-    const response = await fetch("/api/auth/change-password", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ currentPassword, newPassword, revokeOtherSessions: false }),
-    });
-    if (!response.ok) throw new Error(await readError(response, "Could not change your password."));
-    setCurrentPassword("");
-    setNewPassword("");
-  }, "Password changed.");
-
-  const revokeOtherSessions = () => runAction(async () => {
-    const response = await fetch("/api/auth/revoke-other-sessions", { method: "POST" });
-    if (!response.ok) throw new Error(await readError(response, "Could not sign out other sessions."));
-  }, "Other sessions have been signed out.");
-
-  const sendVerification = () => runAction(async () => {
-    const response = await fetch("/api/auth/send-verification-email", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, callbackURL: "/" }),
-    });
-    if (!response.ok) throw new Error(await readError(response, "Could not send a verification email."));
-  }, "Verification email sent.");
-
-  const deleteAccount = () => runAction(async () => {
-    const response = await fetch("/api/auth/delete-user", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ password: deletePassword }),
-    });
-    if (!response.ok) throw new Error(await readError(response, "Account deletion was stopped."));
-    router.replace("/sign-in?accountDeleted=1");
-    router.refresh();
-  }, "Account deleted.");
+  const connected = session?.connectionStatus === "connected";
 
   return (
     <div className="flex w-full flex-col gap-6">
       <SettingsCard className="gap-4 p-4">
-        <div>
-          <h3 className="text-headline-medium text-text-primary">Profile</h3>
-          <p className="text-body-2-regular text-text-secondary">Your account name and sign-in email.</p>
-        </div>
-        <Input label="Name" autoComplete="name" value={name} onChange={setName} isDisabled={loading} />
-        <Input label="Email" type="email" autoComplete="email" value={email} isDisabled />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button size="small" onClick={saveName} disabled={busy || loading || !name.trim()}>
-            Save name
-          </Button>
-          <span className="text-body-2-regular text-text-secondary">
-            {emailVerified ? "Email verified" : "Email not verified"}
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-50 text-accent-600">
+            <RiWhatsappLine className="size-5" aria-hidden />
           </span>
-          {!emailVerified && (
-            <Button variant="secondary" size="small" onClick={sendVerification} disabled={busy || !emailConfigured}>
-              Send verification email
-            </Button>
-          )}
+          <div>
+            <h3 className="text-headline-medium text-text-primary">WhatsApp workspace</h3>
+            <p className="text-body-2-regular text-text-secondary">
+              Your WhatsApp connection is the key to this workspace. There is no email or password to manage.
+            </p>
+          </div>
         </div>
-        {!emailConfigured && <p className="text-body-2-regular text-text-secondary">Email verification is unavailable until email delivery is configured.</p>}
-      </SettingsCard>
-
-      <SettingsCard className="gap-4 p-4">
-        <div>
-          <h3 className="text-headline-medium text-text-primary">Password</h3>
-          <p className="text-body-2-regular text-text-secondary">Choose a new password for your account.</p>
+        <div className="rounded-2lg bg-background-secondary-default p-4">
+          <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">Connected number</p>
+          <p className="mt-1 text-body-medium text-text-primary" dir="ltr">
+            {loading ? "Loading…" : session?.phoneNumber ?? "Not connected"}
+          </p>
+          {session?.displayName && <p className="mt-1 text-body-2-regular text-text-secondary">{session.displayName}</p>}
         </div>
-        <Input label="Current password" type="password" autoComplete="current-password" value={currentPassword} onChange={setCurrentPassword} />
-        <Input label="New password" type="password" autoComplete="new-password" value={newPassword} onChange={setNewPassword} />
         <div className="flex flex-wrap gap-3">
-          <Button size="small" onClick={changePassword} disabled={busy || !currentPassword || newPassword.length < 8}>
-            Change password
-          </Button>
-          <Button variant="secondary" size="small" onClick={revokeOtherSessions} disabled={busy}>
-            Sign out other sessions
+          <Link href="/whatsapp" className="inline-flex items-center gap-2 rounded-lg bg-accent-600 px-3 py-2 text-body-2-medium text-white hover:bg-accent-700">
+            Manage WhatsApp <RiArrowRightLine className="size-4" aria-hidden />
+          </Link>
+          <Button variant="secondary" size="small" leadingIcon={RiLinkUnlinkM} onClick={() => void disconnect()} disabled={busy || loading || !connected}>
+            {busy ? "Disconnecting…" : "Disconnect WhatsApp"}
           </Button>
         </div>
-      </SettingsCard>
-
-      <SettingsCard className="gap-4 p-4">
-        <div>
-          <h3 className="text-headline-medium text-text-primary">Delete account</h3>
-          <p className="text-body-2-regular text-text-secondary">This permanently removes your account and its stored data. Connected WhatsApp cleanup must be confirmed first.</p>
-        </div>
-        <Input label="Current password" type="password" autoComplete="current-password" value={deletePassword} onChange={setDeletePassword} />
-        <Input label={'Type DELETE to confirm'} value={deleteConfirmation} onChange={setDeleteConfirmation} />
-        <Button variant="secondary" size="small" onClick={deleteAccount} disabled={busy || !deletePassword || deleteConfirmation !== "DELETE"}>
-          Delete account
-        </Button>
       </SettingsCard>
 
       {(message || error) && (

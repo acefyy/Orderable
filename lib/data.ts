@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { isRetryableWhatsAppMessage } from "@/lib/orders/processing";
@@ -8,11 +9,13 @@ import {
   orderEvents,
   orderItems,
   orders,
+  user,
   whatsappSessions,
 } from "@/lib/db/schema";
 import type {
   Activity,
   DailyActivityPoint,
+  DashboardAnalytics,
   DashboardPayload,
   DashboardStats,
   MonitoredChatInfo,
@@ -27,6 +30,19 @@ function requireDb() {
     throw new Error("DATABASE_URL is not configured.");
   }
   return db;
+}
+
+export async function getOrCreateQrWorkspace(): Promise<{ id: string; name: string }> {
+  const database = requireDb();
+  const existing = await database.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.createdAt)).limit(1);
+  if (existing[0]) return existing[0];
+
+  const created = await database
+    .insert(user)
+    .values({ id: randomUUID(), name: "WhatsApp workspace" })
+    .returning({ id: user.id, name: user.name });
+  if (!created[0]) throw new Error("Could not create the WhatsApp workspace.");
+  return created[0];
 }
 
 function formatPaymentLabel(method: string | null): string | null {
@@ -321,11 +337,83 @@ function buildSevenDayBuckets(orderDates: Date[]): DailyActivityPoint[] {
   return points;
 }
 
+function buildDashboardAnalytics(
+  periodOrderCount: number,
+  itemRows: Array<{ itemName: string; quantity: number; orderId: string }>,
+  paymentRows: Array<{ paymentMethod: string | null }>,
+  confidenceRows: Array<{ confidence: number }>,
+): DashboardAnalytics {
+  const itemMap = new Map<string, { units: number; orderIds: Set<string> }>();
+  for (const row of itemRows) {
+    const itemName = row.itemName.trim() || "Unspecified item";
+    const current = itemMap.get(itemName) ?? { units: 0, orderIds: new Set<string>() };
+    current.units += row.quantity;
+    current.orderIds.add(row.orderId);
+    itemMap.set(itemName, current);
+  }
+
+  const topItems = Array.from(itemMap.entries())
+    .map(([itemName, value]) => ({
+      itemName,
+      units: value.units,
+      orderCount: value.orderIds.size,
+    }))
+    .sort((a, b) => b.units - a.units || b.orderCount - a.orderCount)
+    .slice(0, 5);
+
+  const paymentMap = new Map<string, number>();
+  for (const row of paymentRows) {
+    const method = formatPaymentLabel(row.paymentMethod) ?? "Not specified";
+    paymentMap.set(method, (paymentMap.get(method) ?? 0) + 1);
+  }
+  const paymentTotal = paymentRows.length;
+  const paymentMethods = Array.from(paymentMap.entries())
+    .map(([method, count]) => ({
+      method,
+      count,
+      share: paymentTotal > 0 ? count / paymentTotal : 0,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  const confidenceTotal = confidenceRows.length;
+  const confidenceSum = confidenceRows.reduce((total, row) => total + row.confidence, 0);
+  const confidence = confidenceRows.reduce(
+    (result, row) => {
+      if (row.confidence >= 0.8) result.high += 1;
+      else if (row.confidence >= 0.6) result.medium += 1;
+      else result.low += 1;
+      return result;
+    },
+    { high: 0, medium: 0, low: 0 },
+  );
+
+  return {
+    periodOrderCount,
+    topItems,
+    paymentMethods,
+    confidence: {
+      average: confidenceTotal > 0 ? confidenceSum / confidenceTotal : 0,
+      ...confidence,
+      lowCount: confidence.low,
+    },
+  };
+}
+
 export async function getDashboardData(userId: string): Promise<DashboardPayload> {
   const database = requireDb();
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
 
-  const [statusCounts, recentOrderRows, lastWeekOrderDates, recentEventRows, whatsapp] = await Promise.all([
+  const [
+    statusCounts,
+    recentOrderRows,
+    lastWeekOrderDates,
+    recentEventRows,
+    itemRows,
+    paymentRows,
+    confidenceRows,
+    whatsapp,
+  ] = await Promise.all([
     database
       .select({ status: orders.status, total: count() })
       .from(orders)
@@ -347,6 +435,13 @@ export async function getDashboardData(userId: string): Promise<DashboardPayload
       .where(eq(orderEvents.userId, userId))
       .orderBy(desc(orderEvents.createdAt))
       .limit(10),
+    database
+      .select({ itemName: orderItems.itemName, quantity: orderItems.quantity, orderId: orderItems.orderId })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(eq(orders.userId, userId)),
+    database.select({ paymentMethod: orders.paymentMethod }).from(orders).where(eq(orders.userId, userId)),
+    database.select({ confidence: orders.confidence }).from(orders).where(eq(orders.userId, userId)),
     getWhatsAppSummary(userId),
   ]);
 
@@ -377,6 +472,7 @@ export async function getDashboardData(userId: string): Promise<DashboardPayload
   return {
     stats,
     dailyActivity: buildSevenDayBuckets(lastWeekOrderDates.map((row) => row.createdAt)),
+    analytics: buildDashboardAnalytics(lastWeekOrderDates.length, itemRows, paymentRows, confidenceRows),
     orders: hydratedOrders,
     activities,
     whatsapp,

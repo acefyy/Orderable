@@ -1,108 +1,75 @@
-import Image, { type ImageProps } from "next/image";
 import Link from "next/link";
-import { Manrope } from "next/font/google";
-import { RiCheckLine, RiShieldCheckLine, RiWhatsappLine } from "@remixicon/react";
+import { RiArrowRightLine, RiCheckLine, RiShieldCheckLine, RiWhatsappLine } from "@remixicon/react";
 import { ButtonLink } from "@/components/base/buttons/button";
 import { BrandLockup } from "@/components/orderable/brand-lockup";
+import { QrConnect } from "@/components/orderable/qr-connect";
 import { cx } from "@/utils/cx";
 
-const displayFont = Manrope({
-  subsets: ["latin"],
-  variable: "--font-landing-display",
-  display: "swap",
-});
-
 type LandingHeroProps = {
-  screenshot?: Pick<ImageProps, "src" | "alt" | "width" | "height">;
+  screenshot?: never;
 };
 
-export function LandingHero({ screenshot }: LandingHeroProps) {
+export function LandingHero({}: LandingHeroProps) {
   return (
-    <div className={cx("orderable-landing", displayFont.variable)}>
-      <a href="#landing-content" className="landing-skip">Skip to content</a>
-
-      <header className="landing-header landing-container">
-        <Link href="/" aria-label="Orderable home" className="landing-brand">
+    <div className="min-h-dvh bg-background-full text-text-primary">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
+        <Link href="/" aria-label="Orderable home">
           <BrandLockup className="px-0" />
         </Link>
-        <nav aria-label="Main navigation" className="landing-nav">
-          <ButtonLink href="/demo" variant="ghost" className="landing-nav-demo">
+        <nav className="flex items-center gap-2" aria-label="Main navigation">
+          <ButtonLink href="/demo" variant="ghost" size="small">
             View demo
           </ButtonLink>
-          <ButtonLink href="/sign-in" variant="ghost" className="landing-nav-sign-in">
-            Sign in
-          </ButtonLink>
-          <ButtonLink href="/sign-up" variant="secondary" className="landing-nav-action">
-            Create workspace
+          <ButtonLink href="/setup" variant="secondary" size="small" trailingIcon={RiArrowRightLine}>
+            Connect WhatsApp
           </ButtonLink>
         </nav>
       </header>
 
-      <main id="landing-content" className="landing-main landing-container">
-        <section aria-labelledby="landing-heading" className="landing-hero">
-          <div className="landing-copy">
-            <h1 id="landing-heading" className="landing-heading">
-              Turn WhatsApp chats into orders you can review.
+      <main className="mx-auto w-full max-w-6xl px-5 pb-12 sm:px-8 lg:px-10 lg:pb-16">
+        <section className="grid items-center gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] lg:gap-16 lg:py-16">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-accent-200 bg-accent-50 px-3 py-1.5 text-caption-1-semibold text-accent-700">
+              <RiWhatsappLine className="size-4" aria-hidden />
+              WhatsApp order inbox
+            </div>
+            <h1 className="mt-6 max-w-2xl text-display-2-medium tracking-tight text-text-primary sm:text-display-1-medium">
+              Scan once. See every order clearly.
             </h1>
-            <p className="landing-description">
-              Orderable pulls out items, addresses, and missing details so you can confirm every order with confidence.
+            <p className="mt-5 max-w-xl text-body-large-regular text-text-secondary">
+              Orderable turns customer WhatsApp chats into a focused inbox with items, delivery details, missing information, and review-ready orders.
             </p>
-            <div className="landing-actions">
-              <ButtonLink href="/sign-up" variant="primary" className="landing-primary">
-                Create workspace
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <ButtonLink href="#connect" variant="primary" trailingIcon={RiArrowRightLine}>
+                Scan WhatsApp QR
               </ButtonLink>
-              <ButtonLink href="/demo" variant="secondary" className="landing-secondary">
+              <ButtonLink href="/demo" variant="secondary">
                 Explore the demo
               </ButtonLink>
             </div>
-            <p className="landing-sign-in-copy">
-              Already using Orderable?{" "}
-              <Link href="/sign-in" className="landing-inline-link">Sign in to your inbox</Link>
-            </p>
+            <div className="mt-10 grid max-w-xl gap-3 sm:grid-cols-3">
+              {[
+                { Icon: RiCheckLine, label: "Catch missing details" },
+                { Icon: RiWhatsappLine, label: "Keep chats in WhatsApp" },
+                { Icon: RiShieldCheckLine, label: "Review before sending" },
+              ].map(({ Icon, label }) => (
+                <div key={label} className="flex items-start gap-2 rounded-2xl bg-background-secondary-default p-3">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-accent-600" aria-hidden />
+                  <span className="text-body-2-medium text-text-primary">{label}</span>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <figure className={cx("landing-stage", screenshot && "landing-stage-with-image")}>
-            {screenshot ? (
-              <Image
-                {...screenshot}
-                alt={screenshot.alt}
-                sizes="(min-width: 1440px) 680px, (min-width: 960px) 52vw, 100vw"
-                preload
-                className="landing-product-image"
-              />
-            ) : (
-              <>
-                <div className="landing-stage-topline">
-                  <span>Orderable</span>
-                  <span>WhatsApp inbox</span>
-                </div>
-                <Image
-                  src="/brand/logos/svg/orderable-symbol-white.svg"
-                  alt=""
-                  width={320}
-                  height={320}
-                  priority
-                  className="landing-stage-symbol"
-                />
-                <div className="landing-stage-copy">
-                  <p className="landing-stage-title">Read the message.<br />Review the order.</p>
-                  <p className="landing-stage-note">You stay in control from first chat to final confirmation.</p>
-                </div>
-              </>
-            )}
-          </figure>
+          <div id="connect" className={cx("scroll-mt-6", "rounded-3xl border border-border-button-default bg-background-primary-default p-5 shadow-sm sm:p-6")}>
+            <QrConnect embedded />
+          </div>
         </section>
-
-        <ul className="landing-assurances" aria-label="How Orderable works">
-          <li><RiWhatsappLine aria-hidden /><span>Pair by QR or phone</span></li>
-          <li><RiCheckLine aria-hidden /><span>Catch missing information</span></li>
-          <li><RiShieldCheckLine aria-hidden /><span>Never auto-replies</span></li>
-        </ul>
       </main>
 
-      <footer className="landing-footer landing-container">
-        <p>For your 1-to-1 WhatsApp orders.</p>
-        <Link href="/privacy" className="landing-privacy">Privacy</Link>
+      <footer className="mx-auto flex w-full max-w-6xl items-center justify-between border-t border-separator-border px-5 py-5 text-caption-1-regular text-text-tertiary sm:px-8 lg:px-10">
+        <span>For your 1-to-1 WhatsApp orders.</span>
+        <Link href="/privacy" className="text-text-secondary hover:text-text-primary">Privacy</Link>
       </footer>
     </div>
   );

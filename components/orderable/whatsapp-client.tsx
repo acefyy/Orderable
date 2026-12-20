@@ -31,6 +31,7 @@ import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { WhatsAppStatusChip } from "@/components/orderable/order-status-chip";
 import { WhatsAppRecovery } from "@/components/orderable/whatsapp-recovery";
+import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
 import { toast } from "@/components/base/toast/toast";
 import type { AiExtraction } from "@/lib/ai/schema";
 import type { MonitoredChatInfo, WhatsAppSessionInfo } from "@/lib/types";
@@ -322,6 +323,7 @@ export function WhatsappClient({
 
   return (
     <div className="flex flex-col gap-6 pb-8">
+      <PageBreadcrumb current="WhatsApp" />
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-title-1-medium text-text-primary">WhatsApp</h1>

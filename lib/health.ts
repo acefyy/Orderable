@@ -6,12 +6,10 @@ type ProbeStatus = "ok" | "missing" | "unreachable";
 
 type ReadinessConfig = {
   databaseConfigured: boolean;
-  authConfigured: boolean;
+  qrAuthConfigured: boolean;
   groqConfigured: boolean;
   workerSecretConfigured: boolean;
   workerUrlConfigured: boolean;
-  emailApiKeyConfigured: boolean;
-  emailFromConfigured: boolean;
 };
 
 type ReadinessDependencies = {
@@ -25,11 +23,10 @@ export type ReadinessReport = {
   service: "web";
   checks: {
     database: { configured: boolean; status: ProbeStatus };
-    auth: { configured: boolean; status: "ok" | "missing" };
+    qrAuth: { configured: boolean; status: "ok" | "missing" };
     groq: { configured: boolean; status: "ok" | "missing" };
     workerSecret: { configured: boolean; status: "ok" | "missing" };
     worker: { configured: boolean; status: ProbeStatus };
-    email: { status: "configured" | "not_configured" | "incomplete" };
   };
 };
 
@@ -76,17 +73,12 @@ export async function getReadinessReport(
       : false,
   ]);
 
-  const emailStatus = config.emailApiKeyConfigured && config.emailFromConfigured
-    ? "configured"
-    : config.emailApiKeyConfigured || config.emailFromConfigured
-      ? "incomplete"
-      : "not_configured";
   const checks = {
     database: {
       configured: config.databaseConfigured,
       status: !config.databaseConfigured ? "missing" : databaseReachable ? "ok" : "unreachable",
     },
-    auth: { configured: config.authConfigured, status: config.authConfigured ? "ok" : "missing" },
+    qrAuth: { configured: config.qrAuthConfigured, status: config.qrAuthConfigured ? "ok" : "missing" },
     groq: { configured: config.groqConfigured, status: config.groqConfigured ? "ok" : "missing" },
     workerSecret: {
       configured: config.workerSecretConfigured,
@@ -101,11 +93,10 @@ export async function getReadinessReport(
             ? "ok"
             : "unreachable",
     },
-    email: { status: emailStatus },
   } satisfies ReadinessReport["checks"];
   const ok =
     checks.database.status === "ok" &&
-    checks.auth.status === "ok" &&
+    checks.qrAuth.status === "ok" &&
     checks.groq.status === "ok" &&
     checks.workerSecret.status === "ok" &&
     checks.worker.status === "ok";

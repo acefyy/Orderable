@@ -64,7 +64,6 @@ const WORKER_PORT = Number(process.env.WORKER_PORT || process.env.PORT || 4001);
 // The worker talks to Next.js over loopback to avoid round-tripping through Nginx.
 const APP_URL = (
   process.env.WEB_INTERNAL_URL ||
-  process.env.BETTER_AUTH_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
   "http://127.0.0.1:3000"
 ).replace(/\/$/, "");

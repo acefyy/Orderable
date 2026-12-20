@@ -12,8 +12,8 @@ export default function PrivacyPage() {
         <Link href="/" className="text-body-medium text-accent-600 hover:underline">
           Orderable
         </Link>
-        <Link href="/sign-up" className="text-body-2-medium text-accent-600 hover:underline">
-          Create workspace
+        <Link href="/setup" className="text-body-2-medium text-accent-600 hover:underline">
+          Connect WhatsApp
         </Link>
       </header>
 
@@ -32,7 +32,7 @@ export default function PrivacyPage() {
           <p className="text-body-2-regular text-text-secondary">
             When a seller connects WhatsApp and monitors chats, Orderable stores selected direct-chat
             message text, message identifiers and timestamps, contact names and phone numbers when
-            available, and order details reviewed in the dashboard. It also stores account, session,
+            available, and order details reviewed in the dashboard. It also stores a QR browser session,
             WhatsApp connection, and order review information. The app does not monitor group chats.
           </p>
         </section>
@@ -51,13 +51,10 @@ export default function PrivacyPage() {
           <h2 className="text-heading-2-medium">Storage and retention</h2>
           <p className="text-body-2-regular text-text-secondary">
             Application records are stored in the configured PostgreSQL database. WhatsApp session
-            credentials are stored separately in the worker&apos;s configured auth directory. The current
-            app provides account deletion from the profile settings. Deleting the account removes its
-            database records and requires WhatsApp cleanup to be confirmed first. The app does not
-            define an automatic retention period for records outside that deletion flow. Disconnecting
-            WhatsApp removes that worker&apos;s local session files, but does not delete previously
-            stored messages or orders. Account deletion does not remove copies already included in
-            deployment backups; each operator manages backup retention and removal separately.
+            credentials are stored separately in the worker&apos;s configured auth directory. Disconnecting
+            WhatsApp removes that worker&apos;s local session files, but does not delete previously stored
+            messages or orders. The app does not define an automatic retention period. Database backups
+            may retain copies; each operator manages backup retention and removal separately.
           </p>
         </section>
 

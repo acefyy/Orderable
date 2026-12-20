@@ -11,7 +11,6 @@ export type WhatsAppConnectionStatus =
 export type SellerUser = {
   id: string;
   name: string;
-  email: string;
   image?: string | null;
 };
 
@@ -75,6 +74,27 @@ export type DailyActivityPoint = {
   count: number;
 };
 
+export type DashboardAnalytics = {
+  periodOrderCount: number;
+  topItems: Array<{
+    itemName: string;
+    units: number;
+    orderCount: number;
+  }>;
+  paymentMethods: Array<{
+    method: string;
+    count: number;
+    share: number;
+  }>;
+  confidence: {
+    average: number;
+    high: number;
+    medium: number;
+    low: number;
+    lowCount: number;
+  };
+};
+
 export type Activity = {
   id: string;
   orderId: string;
@@ -111,6 +131,7 @@ export type MonitoredChatInfo = {
 export type DashboardPayload = {
   stats: DashboardStats;
   dailyActivity: DailyActivityPoint[];
+  analytics: DashboardAnalytics;
   orders: Order[];
   activities: Activity[];
   whatsapp: WhatsAppSessionInfo;

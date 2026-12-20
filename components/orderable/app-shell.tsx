@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { RiChat3Line, RiDashboardLine, RiMenuLine, RiSmartphoneLine } from "@remixicon/react";
+import { RiChat3Line, RiDashboardLine, RiMenuLine } from "@remixicon/react";
 import { Drawer, DrawerBody, DrawerHeader } from "@/components/base/drawer/drawer";
 import {
   DashboardSidebar,
@@ -28,13 +28,10 @@ export function AppShell({
   const selected = pathname === "/" ? "overview" : (pathname.split("/")[1] ?? "overview");
 
   if (
-    pathname.startsWith("/sign-in") ||
-    pathname.startsWith("/sign-up") ||
-    pathname.startsWith("/forgot-password") ||
-    pathname.startsWith("/reset-password") ||
+    pathname.startsWith("/setup") ||
+    pathname.startsWith("/connect") ||
     pathname.startsWith("/privacy") ||
     pathname.startsWith("/demo") ||
-    pathname.startsWith("/setup") ||
     (!user && pathname === "/")
   ) {
     return <>{children}</>;
@@ -49,37 +46,37 @@ export function AppShell({
       href: "/orders",
       badge: pendingCount > 0 ? String(pendingCount) : undefined,
     },
-    { key: "whatsapp", label: "WhatsApp", icon: RiSmartphoneLine, href: "/whatsapp" },
   ];
 
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
-      await fetch("/api/auth/sign-out", { method: "POST" });
+      await fetch("/api/qr/sign-out", { method: "POST" });
     } finally {
       setSigningOut(false);
-      router.replace("/sign-in");
+      router.replace("/setup");
       router.refresh();
     }
   };
 
+  const logo = <BrandLockup className="px-0" />;
+
   return (
     <div className="min-h-dvh bg-background-full">
       <div className="mx-auto flex max-w-[1600px] gap-4 p-3 lg:gap-6 lg:p-6">
-        <aside className="sticky top-6 hidden h-[calc(100dvh-3rem)] w-[260px] shrink-0 self-start flex-col gap-4 lg:flex">
-          <BrandLockup />
+        <aside className="sticky top-6 hidden h-[calc(100dvh-3rem)] w-[260px] shrink-0 self-start lg:flex">
           <DashboardSidebar
+            logo={logo}
             items={navItems}
             selected={selected}
             user={user}
             onSignOut={handleSignOut}
             signingOut={signingOut}
-            className="h-auto min-h-0 flex-1"
+            className="h-full w-full"
           />
         </aside>
         <main className="min-w-0 flex-1">
-          <div className="mb-4 flex items-center justify-between lg:hidden">
-            <BrandLockup className="px-0" />
+          <div className="mb-4 flex items-center justify-end lg:hidden">
             <Button
               iconOnly
               variant="secondary"
@@ -89,14 +86,18 @@ export function AppShell({
             />
             <Drawer placement="start" size="sm" isOpen={menuOpen} onOpenChange={setMenuOpen}>
               <DrawerHeader title="Navigation" />
-              <DrawerBody>
+              <DrawerBody className="p-0">
                 <DashboardSidebar
+                  logo={logo}
                   items={navItems}
                   selected={selected}
                   user={user}
                   onSignOut={handleSignOut}
                   signingOut={signingOut}
-                  onNavigate={() => setMenuOpen(false)}
+                  mobile
+                  onClose={() => setMenuOpen(false)}
+                  flat
+                  className="h-full w-full"
                 />
               </DrawerBody>
             </Drawer>

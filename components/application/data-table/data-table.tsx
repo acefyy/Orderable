@@ -14,16 +14,11 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
-import { Counter } from "@/components/base/badges/counter";
-import { InputBase } from "@/components/base/input/input";
 import { AlertDialog } from "@/components/base/modal/modal";
+import { InputBase } from "@/components/base/input/input";
 import { Pagination } from "@/components/base/pagination/pagination";
+import { Select, SelectItem } from "@/components/base/select/select";
 import { Textarea } from "@/components/base/textarea/textarea";
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@/components/base/segmented-control/segmented-control";
-import { ChevronSortDown } from "@/components/foundations/icons/chevrons";
 import {
   Table,
   TableBody,
@@ -32,13 +27,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/base/table/table";
-import type { TableSize } from "@/components/base/table/table";
+import { ChevronSortDown } from "@/components/foundations/icons/chevrons";
 import { OrderStatusChip } from "@/components/orderable/order-status-chip";
 import type { Order, OrderStatus } from "@/lib/types";
 import { cx } from "@/utils/cx";
 
 const statusFilters = [
-  { id: "all", label: "All" },
+  { id: "all", label: "All statuses" },
   { id: "pending", label: "Pending" },
   { id: "needs_information", label: "Needs information" },
   { id: "confirmed", label: "Confirmed" },
@@ -75,34 +70,18 @@ export function DataTable({
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
   const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
-  const [size, setSize] = useState<TableSize>("md");
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
-
-  const statusCounts = useMemo(() => {
-    const counts: Record<StatusFilter, number> = {
-      all: orders.length,
-      pending: 0,
-      needs_information: 0,
-      confirmed: 0,
-      rejected: 0,
-    };
-    for (const order of orders) {
-      counts[order.status] += 1;
-    }
-    return counts;
-  }, [orders]);
 
   const filteredOrders = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return orders.filter((order) => {
-      const matchesStatus = statusFilter === "all" || order.status === statusFilter;
-      if (!matchesStatus) return false;
+      if (statusFilter !== "all" && order.status !== statusFilter) return false;
       if (!normalizedQuery) return true;
       const itemsText = order.items.map((item) => `${item.itemName} ${item.variant ?? ""}`).join(" ");
-      const searchText =
-        `${order.customerName} ${order.customerPhone} ${order.deliveryAddress ?? ""} ${order.summary} ${itemsText}`.toLowerCase();
-      return searchText.includes(normalizedQuery);
+      return `${order.customerName} ${order.customerPhone} ${order.deliveryAddress ?? ""} ${order.summary} ${itemsText}`
+        .toLowerCase()
+        .includes(normalizedQuery);
     });
   }, [orders, query, statusFilter]);
 
@@ -112,7 +91,7 @@ export function DataTable({
         accessorKey: "customerName",
         header: "Customer",
         cell: ({ row }) => (
-          <div className="flex min-w-44 items-center gap-2">
+          <div className="flex min-w-48 items-center gap-2">
             <Checkbox
               slot={null}
               aria-label={`Select ${row.original.customerName}`}
@@ -120,12 +99,8 @@ export function DataTable({
               onChange={(value) => row.toggleSelected(!!value)}
             />
             <span className="min-w-0">
-              <span className="block truncate text-body-medium text-text-primary">
-                {row.original.customerName}
-              </span>
-              <span className="block text-caption-1-regular text-text-tertiary">
-                {row.original.customerPhone}
-              </span>
+              <span className="block truncate text-body-medium text-text-primary">{row.original.customerName}</span>
+              <span className="block text-caption-1-regular text-text-tertiary">{row.original.customerPhone}</span>
             </span>
           </div>
         ),
@@ -135,14 +110,10 @@ export function DataTable({
         header: "Order summary",
         enableSorting: false,
         cell: ({ row }) => (
-          <div className="max-w-72">
-            <span className="block truncate text-body-2-regular text-text-primary">
-              {row.original.summary}
-            </span>
+          <div className="max-w-80">
+            <span className="block truncate text-body-2-regular text-text-primary">{row.original.summary}</span>
             {row.original.deliveryAddress && (
-              <span className="block truncate text-caption-1-regular text-text-tertiary">
-                {row.original.deliveryAddress}
-              </span>
+              <span className="block truncate text-caption-1-regular text-text-tertiary">{row.original.deliveryAddress}</span>
             )}
           </div>
         ),
@@ -152,9 +123,7 @@ export function DataTable({
         header: "Payment",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="text-body-2-regular text-text-secondary">
-            {row.original.paymentMethod ?? "—"}
-          </span>
+          <span className="text-body-2-regular text-text-secondary">{row.original.paymentMethod ?? "—"}</span>
         ),
       },
       {
@@ -215,6 +184,19 @@ export function DataTable({
   const rows = table.getRowModel().rows;
   const totalPages = table.getPageCount();
   const selectedIds = Object.keys(rowSelection).filter((id) => rowSelection[id]);
+  const statusCounts = useMemo(
+    () =>
+      statusFilters.reduce<Record<StatusFilter, number>>(
+        (counts, filter) => ({
+          ...counts,
+          [filter.id]: filter.id === "all" ? orders.length : orders.filter((order) => order.status === filter.id).length,
+        }),
+        { all: 0, pending: 0, needs_information: 0, confirmed: 0, rejected: 0 },
+      ),
+    [orders],
+  );
+
+  const resetPage = () => setPagination((current) => ({ ...current, pageIndex: 0 }));
 
   const handleBulk = async (status: OrderStatus, reason?: string) => {
     if (!onBulkUpdate || selectedIds.length === 0) return;
@@ -223,187 +205,136 @@ export function DataTable({
   };
 
   const confirmBulkReject = async () => {
-    const reason = rejectReason.trim();
-    await handleBulk("rejected", reason || undefined);
+    await handleBulk("rejected", rejectReason.trim() || undefined);
     setRejectReason("");
   };
 
   return (
-    <div className="flex w-full flex-col gap-4">
+    <div className="flex w-full flex-col">
       <section
-        aria-label="Order filters"
-        className="flex w-full flex-col rounded-2xl border border-border-table bg-background-primary-default pt-2"
+        aria-busy={bulkBusy || undefined}
+        aria-label="Orders data table"
+        className="flex w-full flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default"
       >
-        <div className="flex w-full flex-col items-start gap-3 px-3 py-1 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-full flex-col gap-3 border-b border-separator-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <p className="text-body-2-regular text-text-tertiary">Total results</p>
             <p className="text-body-medium text-text-primary">
               {filteredOrders.length.toLocaleString()} {filteredOrders.length === 1 ? "order" : "orders"}
             </p>
           </div>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <Select
+              aria-label="Filter orders by status"
+              selectedKey={statusFilter}
+              onSelectionChange={(key) => {
+                onStatusFilterChange(String(key) as StatusFilter);
+                resetPage();
+              }}
+              className="w-full sm:w-48"
+            >
+              {statusFilters.map((filter) => (
+                <SelectItem key={filter.id} id={filter.id} textValue={filter.label}>
+                  {filter.label} ({statusCounts[filter.id]})
+                </SelectItem>
+              ))}
+            </Select>
             <InputBase
               aria-label="Search orders"
-              placeholder="Search customer, phone, item…"
+              placeholder="Search orders"
               leadingIcon={RiSearchLine}
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                setPagination((current) => ({ ...current, pageIndex: 0 }));
+                resetPage();
               }}
-              fieldClassName="min-w-[200px] flex-1 rounded-full bg-background-secondary-default sm:w-[260px]"
+              fieldClassName="w-full rounded-full bg-background-secondary-default sm:w-64"
               className="text-body-medium"
             />
           </div>
         </div>
-        <div
-          className="mt-2 flex flex-wrap gap-1 border-t border-separator-border px-3 py-2"
-          role="tablist"
-          aria-label="Filter orders by status"
-        >
-          {statusFilters.map((filter) => {
-            const active = statusFilter === filter.id;
-            return (
-              <button
-                key={filter.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  onStatusFilterChange(filter.id);
-                  setPagination((current) => ({ ...current, pageIndex: 0 }));
-                }}
-                className={cx(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-body-2-medium transition-colors",
-                  active
-                    ? "bg-accent-50 text-accent-700"
-                    : "text-text-secondary hover:bg-background-secondary-hover",
-                )}
-              >
-                <span>{filter.label}</span>
-                <Counter color={active ? "primary" : "neutral"}>{statusCounts[filter.id]}</Counter>
-              </button>
-            );
-          })}
-        </div>
-      </section>
 
-      {selectedIds.length > 0 && onBulkUpdate && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-200 bg-accent-50 px-4 py-2.5">
-          <p className="text-body-2-medium text-accent-800">
-            {selectedIds.length} {selectedIds.length === 1 ? "order" : "orders"} selected
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="small"
-              leadingIcon={RiCheckLine}
-              disabled={bulkBusy}
-              onClick={() => void handleBulk("confirmed")}
-            >
-              Confirm selected
-            </Button>
-            <Button
-              size="small"
-              variant="secondary"
-              leadingIcon={RiCloseLine}
-              disabled={bulkBusy}
-              onClick={() => setRejectDialogOpen(true)}
-            >
-              Reject selected
-            </Button>
-            <Button
-              size="small"
-              variant="ghost"
-              disabled={bulkBusy}
-              onClick={() => setRowSelection({})}
-            >
-              Clear
-            </Button>
+        {selectedIds.length > 0 && onBulkUpdate && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-accent-50 px-4 py-3 sm:px-5">
+            <p className="text-body-2-medium text-accent-800">
+              {selectedIds.length} {selectedIds.length === 1 ? "order" : "orders"} selected
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="small" leadingIcon={RiCheckLine} disabled={bulkBusy} onClick={() => void handleBulk("confirmed")}>
+                Confirm selected
+              </Button>
+              <Button size="small" variant="secondary" leadingIcon={RiCloseLine} disabled={bulkBusy} onClick={() => setRejectDialogOpen(true)}>
+                Reject selected
+              </Button>
+              <Button size="small" variant="ghost" disabled={bulkBusy} onClick={() => setRowSelection({})}>
+                Clear
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <section
-        aria-label="Orders data table"
-        className="flex w-full flex-col overflow-hidden rounded-2xl border border-border-table bg-background-primary-default"
-      >
-        <Table aria-label="Orders" size={size} className="min-w-[1060px]" containerClassName="w-full">
-          <TableHeader>
-            {headers.map((header) => (
-              <TableColumn key={header.id} id={header.id} isRowHeader={header.column.id === "customerName"}>
-                {header.column.getCanSort() ? (
-                  <button
-                    type="button"
-                    aria-label={`Sort by ${String(header.column.columnDef.header)}`}
-                    onClick={header.column.getToggleSortingHandler()}
-                    className="flex cursor-pointer items-center gap-0.5 text-body-medium text-text-secondary"
-                  >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                    <ChevronSortDown
-                      className={cx(
-                        "size-5 shrink-0 transition-transform",
-                        header.column.getIsSorted() === "asc" && "rotate-180",
-                        header.column.getIsSorted() ? "text-text-secondary" : "text-text-tertiary",
-                      )}
-                    />
-                  </button>
-                ) : (
-                  flexRender(header.column.columnDef.header, header.getContext())
-                )}
-              </TableColumn>
-            ))}
-          </TableHeader>
-          <TableBody
-            renderEmptyState={() => (
-              <div className="flex h-40 flex-col items-center justify-center gap-1 text-center">
-                <p className="text-body-medium text-text-secondary">No orders found</p>
-                <p className="text-body-2-regular text-text-tertiary">
-                  {orders.length === 0
-                    ? "Connect WhatsApp or add an order manually to get started."
-                    : "Try adjusting your search query or status filter."}
-                </p>
-              </div>
-            )}
-          >
-            {rows.map((row) => (
-              <TableRow
-                key={row.id}
-                id={row.id}
-                className={row.getIsSelected() ? "bg-background-secondary-default" : undefined}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <div className="overflow-x-auto">
+          <Table aria-label="Orders" size="md" className="min-w-[1080px]" containerClassName="w-full">
+            <TableHeader>
+              {headers.map((header) => {
+                const id = header.column.id;
+                const label = flexRender(header.column.columnDef.header, header.getContext());
+                const canSort = header.column.getCanSort();
+                return (
+                  <TableColumn key={header.id} id={header.id} isRowHeader={id === "customerName"}>
+                    {id === "customerName" ? (
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          slot={null}
+                          aria-label="Select all visible orders"
+                          isSelected={table.getIsAllPageRowsSelected()}
+                          isIndeterminate={table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()}
+                          onChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+                        />
+                        {canSort ? (
+                          <button type="button" onClick={header.column.getToggleSortingHandler()} className="flex cursor-pointer items-center gap-0.5">
+                            {label}
+                            <ChevronSortDown className={cx("size-5", header.column.getIsSorted() === "asc" && "rotate-180", !header.column.getIsSorted() && "text-text-tertiary")} />
+                          </button>
+                        ) : label}
+                      </div>
+                    ) : canSort ? (
+                      <button type="button" onClick={header.column.getToggleSortingHandler()} className="flex cursor-pointer items-center gap-0.5">
+                        {label}
+                        <ChevronSortDown className={cx("size-5", header.column.getIsSorted() === "asc" && "rotate-180", !header.column.getIsSorted() && "text-text-tertiary")} />
+                      </button>
+                    ) : label}
+                  </TableColumn>
+                );
+              })}
+            </TableHeader>
+            <TableBody
+              renderEmptyState={() => (
+                <div className="flex h-40 flex-col items-center justify-center gap-1 text-center">
+                  <p className="text-body-medium text-text-secondary">No orders found</p>
+                  <p className="text-body-2-regular text-text-tertiary">
+                    {orders.length === 0 ? "Connect WhatsApp or add an order manually to get started." : "Try adjusting your search or status filter."}
+                  </p>
+                </div>
+              )}
+            >
+              {rows.map((row) => (
+                <TableRow key={row.id} id={row.id} className={row.getIsSelected() ? "bg-background-secondary-default" : undefined}>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+
         {totalPages > 1 && (
-          <div className="border-t border-separator-border px-3 py-3">
-            <Pagination
-              page={pagination.pageIndex + 1}
-              totalPages={totalPages}
-              onChange={(page) => table.setPageIndex(page - 1)}
-            />
+          <div className="border-t border-separator-border px-4 py-3 sm:px-5">
+            <Pagination page={pagination.pageIndex + 1} totalPages={totalPages} onChange={(page) => table.setPageIndex(page - 1)} />
           </div>
         )}
       </section>
-
-      <div className="flex items-center justify-between gap-4">
-        <SegmentedControl
-          aria-label="Table density"
-          selectedKeys={new Set([size])}
-          onSelectionChange={(keys) => {
-            const next = [...keys][0];
-            if (next) setSize(next as TableSize);
-          }}
-        >
-          <SegmentedControlItem id="md">Normal</SegmentedControlItem>
-          <SegmentedControlItem id="sm">Compact</SegmentedControlItem>
-        </SegmentedControl>
-      </div>
 
       <AlertDialog
         isOpen={rejectDialogOpen}

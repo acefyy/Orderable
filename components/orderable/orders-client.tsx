@@ -10,6 +10,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { toast } from "@/components/base/toast/toast";
 import { DataTable, type StatusFilter } from "@/components/application/data-table/data-table";
 import { OrderDetail } from "@/components/orderable/order-detail";
+import { PageBreadcrumb } from "@/components/orderable/page-breadcrumb";
 import type { Order, OrderStatus } from "@/lib/types";
 
 const MANUAL_PAYMENT_OPTIONS = ["COD", "EasyPaisa", "JazzCash", "Bank Transfer", "Card"] as const;
@@ -134,6 +135,7 @@ export function OrdersClient({ initialOrders }: { initialOrders: Order[] }) {
 
   return (
     <div className="flex flex-col gap-6 pb-8">
+      <PageBreadcrumb current="Orders" />
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-title-1-medium text-text-primary">Orders</h1>

@@ -8,12 +8,10 @@ export async function GET() {
   const report = await getReadinessReport(
     {
       databaseConfigured: Boolean(env.DATABASE_URL),
-      authConfigured: Boolean(env.BETTER_AUTH_SECRET),
+      qrAuthConfigured: Boolean(env.QR_AUTH_SECRET),
       groqConfigured: Boolean(env.GROQ_API_KEY),
       workerSecretConfigured: Boolean(env.WORKER_INTERNAL_SECRET),
       workerUrlConfigured: Boolean(env.WORKER_URL),
-      emailApiKeyConfigured: Boolean(env.RESEND_API_KEY),
-      emailFromConfigured: Boolean(env.EMAIL_FROM),
     },
     {
       checkDatabase: checkDatabaseConnection,

@@ -1,12 +1,12 @@
 # Orderable
 
-Orderable helps small businesses in Pakistan review WhatsApp orders. Sellers link their WhatsApp via QR code or phone pairing code, monitor 1-to-1 customer chats (with per-chat mute toggles), review Groq AI-extracted orders alongside original messages, edit details, export CSVs, and copy or open suggested replies in WhatsApp. Orderable never sends replies automatically. See the app's [privacy information](app/privacy/page.tsx) for what it stores, sends to Groq, and how account deletion works.
+Orderable helps small businesses in Pakistan review WhatsApp orders. Sellers link their WhatsApp via QR code or phone pairing code, monitor 1-to-1 customer chats (with per-chat mute toggles), review Groq AI-extracted orders alongside original messages, edit details, export CSVs, and copy or open suggested replies in WhatsApp. Orderable never sends replies automatically. See the app's [privacy information](app/privacy/page.tsx) for what it stores and sends to Groq.
 
 ## Local setup
 
 Use Node.js 22+ and npm.
 
-1. Copy `.env.example` to `.env.local` and fill in your credentials. For local development set `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` to `http://localhost:3000`.
+1. Copy `.env.example` to `.env.local` and fill in your database, QR session, Groq, and worker secrets. For local development set `NEXT_PUBLIC_APP_URL` to `http://localhost:3000`.
 2. Install dependencies and apply PostgreSQL migrations:
 
 ```sh
@@ -20,9 +20,7 @@ npm run db:migrate
 npm run dev:all
 ```
 
-4. Open `http://localhost:3000`, create your seller workspace at `/sign-up`, and link WhatsApp under **WhatsApp**.
-
-Email verification is optional. To enable it, create/configure a Resend sender and set both `RESEND_API_KEY` and `EMAIL_FROM` in `.env.local`. Leave both blank to run without email delivery; readiness does not require email.
+4. Open `http://localhost:3000` and scan the WhatsApp QR code. Orderable creates the workspace session automatically; there is no email or password signup.
 
 ## Project structure
 
@@ -31,7 +29,7 @@ Email verification is optional. To enable it, create/configure a Resend sender a
 | [app](app) | Next.js App Router pages and authenticated / internal API routes, including `/privacy` |
 | [components/orderable](components/orderable) | Dashboard overview, order review drawer, WhatsApp linking, and chat monitoring |
 | [components](components) | BoardUI primitives, data table, sidebar, and theme controls |
-| [lib](lib) | Auth, session helpers, scoped PostgreSQL queries, Groq AI extraction, and ingestion pipeline |
+| [lib](lib) | QR browser sessions, scoped PostgreSQL queries, Groq AI extraction, and ingestion pipeline |
 | [drizzle](drizzle) | PostgreSQL migrations and schema snapshots |
 | [worker](worker) | Standalone multi-seller Baileys WhatsApp worker HTTP service |
 | [scripts](scripts) | Local multi-process dev runner (`dev-all.mjs`) |
@@ -49,7 +47,7 @@ Email verification is optional. To enable it, create/configure a Resend sender a
 - `npm run lint` — Run ESLint.
 - `npm run typecheck` — Run Next.js typegen + TypeScript strict check.
 - `npm run test` — Run the unit test suite (Node's built-in runner + tsx).
-- `npm run db:seed` — Seed sample orders only after setting `SEED_DEMO_ALLOWED=true`, a separate disposable `SEED_DEMO_DATABASE_URL`, and a unique `SEED_DEMO_PASSWORD` of at least 12 characters. It refuses production and refuses to replace an existing demo account. Never point it at production or a shared database; retire any shared demo account manually after disconnecting its WhatsApp session.
+- `npm run db:seed` — Seed sample orders only after setting `SEED_DEMO_ALLOWED=true` and a separate disposable `SEED_DEMO_DATABASE_URL`. It refuses production and refuses to replace an existing demo workspace. Never point it at production or a shared database; retire any shared demo workspace manually after disconnecting its WhatsApp session.
 - `npm run build` — Build for production.
 
 ## Deploying on a VPS (PM2 + Nginx)
@@ -76,7 +74,7 @@ npm ci
 cp .env.example .env.local
 ```
 
-Edit `.env.local` with production values: Neon `DATABASE_URL`, `BETTER_AUTH_SECRET` (at least 32 characters), `GROQ_API_KEY`, and one shared `WORKER_INTERNAL_SECRET` (at least 32 characters). Set `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` to `https://orderable.acefy.dev`, `WORKER_URL=http://127.0.0.1:4001`, `WEB_INTERNAL_URL=http://127.0.0.1:3000`, and `WHATSAPP_AUTH_DIR=.worker-auth`. Email is optional: to enable verification email delivery, set both `RESEND_API_KEY` and `EMAIL_FROM` using a verified sender configured with Resend. If either is missing, email delivery is unavailable; email is not a readiness requirement. Restrict permissions:
+Edit `.env.local` with production values: Neon `DATABASE_URL`, `QR_AUTH_SECRET` (at least 32 characters), `GROQ_API_KEY`, and one shared `WORKER_INTERNAL_SECRET` (at least 32 characters). Set `NEXT_PUBLIC_APP_URL` to `https://orderable.acefy.dev`, `WORKER_URL=http://127.0.0.1:4001`, `WEB_INTERNAL_URL=http://127.0.0.1:3000`, and `WHATSAPP_AUTH_DIR=.worker-auth`. Restrict permissions:
 
 ```sh
 chmod 600 .env.local
@@ -134,7 +132,7 @@ curl -fsS https://orderable.acefy.dev/api/health
 curl -i https://orderable.acefy.dev/api/ready      # 200 ready; 503 reports sanitized status checks
 ```
 
-Then open `https://orderable.acefy.dev`, create the seller account, and link WhatsApp under **WhatsApp**.
+Then open `https://orderable.acefy.dev` and scan the WhatsApp QR code. The browser session is created automatically.
 
 ## Release, backups, and recovery
 
@@ -145,7 +143,7 @@ install -d -m 700 /var/backups/orderable
 pg_dump "$DATABASE_URL" --format=custom --file="/var/backups/orderable/predeploy-$(date -u +%Y%m%dT%H%M%SZ).dump"
 ```
 
-Check that the backup completed and periodically restore a copy into an isolated database. Keep backups out of the repository so they cannot be accidentally committed or included in a release snapshot. Backups may contain WhatsApp message text, customer details, account records, and order data; restrict access and apply the retention policy for your deployment.
+Check that the backup completed and periodically restore a copy into an isolated database. Keep backups out of the repository so they cannot be accidentally committed or included in a release snapshot. Backups may contain WhatsApp message text, customer details, workspace records, and order data; restrict access and apply the retention policy for your deployment.
 
 To recover the worker, restart only `orderable-worker`, confirm its loopback `/health` endpoint responds, then check `/api/ready`. Keep `.worker-auth/` on persistent storage and do not run two workers against the same directory; it holds WhatsApp session credentials. Restore that directory only from a protected backup if it was lost, or reconnect WhatsApp if the session needs to be re-established.
 

@@ -10,9 +10,5 @@ export function demoSeedConfiguration(environment: Record<string, string | undef
   if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
     throw new Error("SEED_DEMO_DATABASE_URL must be a PostgreSQL URL.");
   }
-  const password = environment.SEED_DEMO_PASSWORD;
-  if (!password || password.length < 12) {
-    throw new Error("Set SEED_DEMO_PASSWORD to a unique password of at least 12 characters.");
-  }
-  return { databaseUrl, password, email: "demo@orderable.local" };
+  return { databaseUrl };
 }

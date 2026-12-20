@@ -18,7 +18,8 @@ export const metadata: Metadata = {
   title: "Orderable · WhatsApp orders, organized",
   description: "Turn messy WhatsApp conversations into organized, actionable orders.",
   icons: {
-    icon: "/brand/favicon.svg",
+    icon: "/brand/favicon-light.svg",
+    shortcut: "/brand/favicon-light.svg",
   },
 };
 

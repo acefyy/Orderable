@@ -30,7 +30,7 @@ const NAV_ITEMS: { key: DemoView; label: string; icon: typeof RiDashboardLine }[
 
 function DemoNav({ view, mobile = false }: { view: DemoView; mobile?: boolean }) {
   return (
-    <nav aria-label="Demo workspace" className={mobile ? "grid grid-cols-3 gap-1" : "flex flex-col gap-1"}>
+    <nav aria-label="Workspace navigation" className={mobile ? "grid grid-cols-3 gap-1" : "flex flex-col gap-1"}>
       {NAV_ITEMS.map(({ key, label, icon: Icon }) => (
         <Link
           key={key}
@@ -46,20 +46,20 @@ function DemoNav({ view, mobile = false }: { view: DemoView; mobile?: boolean })
   );
 }
 
-function DemoBanner() {
+function DemoAnnouncement() {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-accent-200 bg-accent-50 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-      <div className="flex items-start gap-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-background-primary-default text-accent-700 shadow-xs">
-          <RiSparkling2Line className="size-4" aria-hidden />
-        </span>
-        <div>
-          <p className="text-body-medium text-text-primary">Demo workspace <span className="font-normal text-text-secondary">· sample data</span></p>
-          <p className="mt-0.5 text-caption-1-regular text-text-secondary">Explore a read-only example. No account or WhatsApp connection required.</p>
-        </div>
+    <div
+      role="status"
+      className="flex flex-col gap-3 rounded-xl border border-accent-200 bg-accent-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="min-w-0">
+        <p className="text-body-medium text-text-primary">You’re viewing a demo</p>
+        <p className="mt-0.5 text-caption-1-regular text-text-secondary">
+          Explore the sample workspace and see how orders are organized.
+        </p>
       </div>
-      <ButtonLink href="/sign-up" variant="secondary" size="small" trailingIcon={RiArrowRightLine} className="self-start sm:self-auto">
-        Create workspace
+      <ButtonLink href="/" variant="secondary" size="small" className="self-start sm:self-auto">
+        Exit
       </ButtonLink>
     </div>
   );
@@ -214,17 +214,17 @@ export function DemoWorkspace({ view }: { view: DemoView }) {
           <Link href="/" aria-label="Orderable home" className="block"><BrandLockup /></Link>
           <div className="flex min-h-0 flex-1 flex-col gap-4 rounded-3xl border border-border-button-default bg-background-secondary-default p-3 shadow-sidebar">
             <DemoNav view={view} />
-            <div className="mt-auto border-t border-separator-border pt-3"><Link href="/" className="px-3 py-2 text-body-2-regular text-text-secondary hover:text-text-primary">Exit demo</Link></div>
+          <div className="mt-auto border-t border-separator-border pt-3" />
           </div>
         </aside>
         <main className="min-w-0 flex-1">
-          <div className="mb-4 flex items-center justify-between gap-3 lg:hidden"><Link href="/" aria-label="Orderable home"><BrandLockup className="px-0" /></Link><Link href="/" className="text-body-2-medium text-text-secondary">Exit demo</Link></div>
+          <div className="mb-4 flex items-center justify-end gap-3 lg:hidden"><Link href="/" aria-label="Orderable home"><BrandLockup className="px-0" /></Link></div>
           <div className="flex flex-col gap-5">
-            <DemoBanner />
+            <DemoAnnouncement />
             <header className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-caption-1-medium text-text-tertiary">Sample boutique · Lahore, Pakistan</p><h1 className="mt-1 text-title-1-medium text-text-primary">{view === "overview" ? "Good morning, Sana" : heading}</h1><p className="mt-1 max-w-2xl text-body-2-regular text-text-secondary">{view === "overview" ? "Your WhatsApp orders, organized and ready for review." : view === "orders" ? "Browse sample customer orders and their extracted details." : "See how an active order source appears in Orderable."}</p></div></header>
             <div className="lg:hidden"><DemoNav view={view} mobile /></div>
             {view === "overview" ? <Overview onSelect={setSelectedOrder} /> : view === "orders" ? <OrderList onSelect={setSelectedOrder} /> : <WhatsAppView />}
-            <footer className="flex flex-col items-start justify-between gap-2 border-t border-separator-border pt-4 text-caption-1-regular text-text-tertiary sm:flex-row sm:items-center"><span>Every name, message, and order here is fictional sample data.</span><Link href="/" className="text-text-secondary hover:text-text-primary">Exit demo</Link></footer>
+            <footer className="flex flex-col items-start justify-between gap-2 border-t border-separator-border pt-4 text-caption-1-regular text-text-tertiary sm:flex-row sm:items-center"><span>Every name, message, and order here is fictional sample data.</span></footer>
           </div>
         </main>
       </div>

@@ -4,12 +4,10 @@ import { getReadinessReport } from "@/lib/health";
 
 const configured = {
   databaseConfigured: true,
-  authConfigured: true,
+  qrAuthConfigured: true,
   groqConfigured: true,
   workerSecretConfigured: true,
   workerUrlConfigured: true,
-  emailApiKeyConfigured: false,
-  emailFromConfigured: false,
 };
 
 const readyDependencies = {
@@ -21,16 +19,7 @@ test("readiness is healthy when required config and dependencies are available",
   const report = await getReadinessReport(configured, readyDependencies);
   assert.equal(report.ok, true);
   assert.equal(report.status, "ready");
-  assert.deepEqual(report.checks.email, { status: "not_configured" });
-});
-
-test("email is optional but reports partial configuration", async () => {
-  const report = await getReadinessReport(
-    { ...configured, emailApiKeyConfigured: true },
-    readyDependencies,
-  );
-  assert.equal(report.ok, true);
-  assert.deepEqual(report.checks.email, { status: "incomplete" });
+  assert.deepEqual(report.checks.qrAuth, { configured: true, status: "ok" });
 });
 
 test("readiness fails when the database or worker cannot be reached", async () => {
@@ -55,7 +44,7 @@ test("readiness fails and skips probes when required configuration is absent", a
     {
       ...configured,
       databaseConfigured: false,
-      authConfigured: false,
+      qrAuthConfigured: false,
       groqConfigured: false,
       workerSecretConfigured: false,
     },
@@ -74,7 +63,7 @@ test("readiness fails and skips probes when required configuration is absent", a
   assert.equal(report.ok, false);
   assert.equal(probeCount, 0);
   assert.equal(report.checks.database.status, "missing");
-  assert.equal(report.checks.auth.status, "missing");
+  assert.equal(report.checks.qrAuth.status, "missing");
   assert.equal(report.checks.groq.status, "missing");
   assert.equal(report.checks.workerSecret.status, "missing");
   assert.equal(report.checks.worker.status, "missing");

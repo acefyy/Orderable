@@ -16,10 +16,8 @@ const seedConfig = demoSeedConfiguration(process.env);
 process.env.DATABASE_URL = seedConfig.databaseUrl;
 
 const { eq } = await import("drizzle-orm");
-const { hashPassword } = await import("better-auth/crypto");
 const { db } = await import("@/lib/db");
 const {
-  account,
   conversations,
   messages,
   orderEvents,
@@ -33,8 +31,6 @@ if (!db) {
   process.exit(1);
 }
 
-const DEMO_EMAIL = seedConfig.email;
-const DEMO_PASSWORD = seedConfig.password;
 const DEMO_NAME = "Demo Seller";
 
 function minutesAgo(minutes: number): Date {
@@ -177,24 +173,15 @@ const SEED_ORDERS: SeedOrder[] = [
   },
 ];
 
-const existing = await db.select({ id: user.id }).from(user).where(eq(user.email, DEMO_EMAIL)).limit(1);
+const existing = await db.select({ id: user.id }).from(user).where(eq(user.name, DEMO_NAME)).limit(1);
 if (existing[0]) {
-  throw new Error("The development demo account already exists. No existing account or data was changed.");
+  throw new Error("The development demo workspace already exists. No existing workspace or data was changed.");
 }
 
 const userId = randomUUID();
 await db.insert(user).values({
   id: userId,
   name: DEMO_NAME,
-  email: DEMO_EMAIL,
-  emailVerified: true,
-});
-await db.insert(account).values({
-  id: randomUUID(),
-  accountId: userId,
-  providerId: "credential",
-  userId,
-  password: await hashPassword(DEMO_PASSWORD),
 });
 
 for (const [index, seed] of SEED_ORDERS.entries()) {
@@ -278,6 +265,5 @@ for (const [index, seed] of SEED_ORDERS.entries()) {
 }
 
 console.log(`Seeded ${SEED_ORDERS.length} demo orders.`);
-console.log(`Sign in with email: ${DEMO_EMAIL}`);
-console.log("Use the unique password supplied in SEED_DEMO_PASSWORD.");
+console.log("Open the app and scan a WhatsApp QR code to access the workspace.");
 process.exit(0);
