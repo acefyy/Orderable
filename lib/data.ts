@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { isRetryableWhatsAppMessage } from "@/lib/orders/processing";
 import {
@@ -33,6 +33,46 @@ function requireDb() {
     throw new Error("DATABASE_URL is not configured.");
   }
   return db;
+}
+
+let productsSchemaReady: Promise<void> | null = null;
+
+async function ensureProductsSchema() {
+  if (productsSchemaReady) return productsSchemaReady;
+  const database = requireDb();
+  productsSchemaReady = (async () => {
+    try {
+      await database.execute(sql`
+        CREATE TABLE IF NOT EXISTS "products" (
+          "id" text PRIMARY KEY NOT NULL,
+          "user_id" text NOT NULL REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action,
+          "name" text NOT NULL,
+          "sku" text,
+          "category" text,
+          "price" integer,
+          "stock" integer,
+          "variants" text[] DEFAULT ARRAY[]::text[] NOT NULL,
+          "description" text,
+          "is_active" boolean DEFAULT true NOT NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+          "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+        )
+      `);
+      await database.execute(sql`
+        CREATE INDEX IF NOT EXISTS "products_user_active_idx" ON "products" USING btree ("user_id","is_active")
+      `);
+      await database.execute(sql`
+        CREATE INDEX IF NOT EXISTS "products_user_created_idx" ON "products" USING btree ("user_id","created_at")
+      `);
+      await database.execute(sql`
+        ALTER TABLE "order_items" ADD COLUMN IF NOT EXISTS "product_id" text REFERENCES "public"."products"("id") ON DELETE set null ON UPDATE no action
+      `);
+    } catch (error) {
+      productsSchemaReady = null;
+      throw error;
+    }
+  })();
+  return productsSchemaReady;
 }
 
 export async function getOrCreateQrWorkspace(): Promise<{ id: string; name: string }> {
@@ -91,6 +131,7 @@ function eventTitle(eventType: string): string {
 async function hydrateOrders(userId: string, rows: (typeof orders.$inferSelect)[]): Promise<Order[]> {
   if (rows.length === 0) return [];
   const database = requireDb();
+  await ensureProductsSchema();
 
   const orderIds = rows.map((row) => row.id);
   const conversationIds = Array.from(new Set(rows.map((row) => row.conversationId)));
@@ -406,6 +447,7 @@ function buildDashboardAnalytics(
 
 export async function getDashboardData(userId: string): Promise<DashboardPayload> {
   const database = requireDb();
+  await ensureProductsSchema();
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
 
   const [
@@ -532,6 +574,7 @@ export type CreateManualOrderInput = {
 
 export async function createManualOrder(userId: string, input: CreateManualOrderInput): Promise<Order> {
   const database = requireDb();
+  await ensureProductsSchema();
   const now = new Date();
   const digits = input.customerPhone.replace(/\D/g, "") || crypto.randomUUID().slice(0, 10);
   const chatId = `manual:${digits}`;
@@ -645,6 +688,7 @@ export async function updateOrder(
   input: UpdateOrderInput,
 ): Promise<Order | null> {
   const database = requireDb();
+  await ensureProductsSchema();
   const existing = await getOrderById(userId, orderId);
   if (!existing) return null;
 
@@ -851,6 +895,7 @@ function escapeCsvCell(value: string | number | null | undefined): string {
 
 export async function getProducts(userId: string): Promise<Product[]> {
   const database = requireDb();
+  await ensureProductsSchema();
   const rows = await database
     .select()
     .from(products)
@@ -874,6 +919,7 @@ export async function getProducts(userId: string): Promise<Product[]> {
 
 export async function getProductsWithStats(userId: string): Promise<ProductWithStats[]> {
   const database = requireDb();
+  await ensureProductsSchema();
   const [productList, itemRows] = await Promise.all([
     getProducts(userId),
     database
@@ -931,6 +977,7 @@ export type CreateProductInput = {
 
 export async function createProduct(userId: string, input: CreateProductInput): Promise<Product> {
   const database = requireDb();
+  await ensureProductsSchema();
   const [created] = await database
     .insert(products)
     .values({
@@ -969,6 +1016,7 @@ export async function updateProduct(
   input: UpdateProductInput,
 ): Promise<Product | null> {
   const database = requireDb();
+  await ensureProductsSchema();
   const values: Partial<typeof products.$inferInsert> = {
     updatedAt: new Date(),
   };
@@ -1007,6 +1055,7 @@ export async function updateProduct(
 
 export async function deleteProduct(userId: string, productId: string): Promise<boolean> {
   const database = requireDb();
+  await ensureProductsSchema();
   const deleted = await database
     .delete(products)
     .where(and(eq(products.userId, userId), eq(products.id, productId)))
